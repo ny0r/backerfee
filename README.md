@@ -6,7 +6,7 @@ A responsive, browser-only calculator for discounted backer fees and customer-re
 
 - Live fee calculation while typing — no Calculate button required in Single mode
 - Automatic customer-note generation from the current calculation
-- Read-only generated customer note that updates with the live calculation
+- Editable single-mode note; batch note is read-only
 - US dollar formatting
 - Discount presets (10%, 15%, 20%, 25%, 30%) plus one saved custom preset
 - Input validation with accessible error states and 0–100% discount clamping
@@ -16,7 +16,7 @@ A responsive, browser-only calculator for discounted backer fees and customer-re
 - Reset and Escape-key support
 - Exact-format clipboard copying
 - Minted Financial Adjustment card with an editable Amount, editable tax rate (default 7.75% estimate) rounded to cents, Subtotal, and Total Adjustment
-- Include Tax locked on; tax, subtotal, and total recalculate live as Amount or Shipping Adjustment changes
+- Include Tax can be switched off; tax, subtotal, and total recalculate live as Amount or Shipping Adjustment changes
 - Locally persisted Shipping Adjustment and copyable Minted Amount and Total Adjustment
 - Animated result count-up with reduced-motion fallback
 - Active preset state with `aria-pressed`
@@ -33,7 +33,7 @@ A responsive, browser-only calculator for discounted backer fees and customer-re
 
 - Discount Amount = Original Price × (Discount ÷ 100)
 - Final Backer Fee = Original Price − Discount Amount
-- Amount normally follows the Final Backer Fee, but can be edited directly
+- Amount normally follows the Final Backer Fee, but can be edited directly; confirm actual tax and total in Minted before copying the customer note
 - Tax = Amount × Tax rate (editable, default 7.75% estimate), rounded to the nearest cent
 - Subtotal = Amount + Tax
 - Total Adjustment = Subtotal + Shipping Adjustment
@@ -53,3 +53,9 @@ The site can also be deployed on Vercel from the repository root. No build step,
 ## Offline and install
 
 The app is an installable web app. A small service worker (`sw.js`) caches the app files so the calculator opens offline. It loads from the network first, so a new deploy is picked up right away; bump `CACHE` in `sw.js` when you add or rename files in its `SHELL` list. Poppins is self-hosted in `fonts/` (Latin subset, SIL Open Font License).
+
+## V3 productivity tools
+
+Open Productivity tools & settings below the calculator. Paste a price and discount (e.g. `100, 20%`) or one named card per line (e.g. `Holiday, 49.99, 15%`). Multi-row imports append to Batch. Existing single and batch drafts are retained locally, and the last selected mode is restored. URL parameters take priority over the single draft.
+
+Alt+P opens Smart Paste; Alt+Q cycles through confirmed single-mode Amount, Tax, Total and Note; Ctrl/Cmd+Enter copies the active mode's note subject to its existing confirmation guard. Compact layout, mascot visibility, multiple discounts, single-mode templates and up to 100 manually saved confirmed single calculations are stored locally. Templates require {fee} and {taxStatement}; {discount} is optional. History supports search, restore, removal and CSV export. Recheck restored values against the actual order. Never store customer information in templates or history.
