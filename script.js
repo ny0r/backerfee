@@ -483,12 +483,12 @@ function readAdjustmentField(input, max = Infinity) {
   const raw = input.value.trim();
   if (!raw) return { empty: true, ok: true, value: 0 };
   const value = Number(raw);
-  const ok = DECIMAL_PATTERN.test(raw) && Number.isFinite(value) && value >= 0 && value <= max;
+  const ok = DECIMAL_PATTERN.test(raw) && Number.isFinite(value) && Number.isSafeInteger(Math.round(value * 100)) && value >= 0 && value <= Math.min(max, 999999999.99);
   return { empty: false, ok, value };
 }
 
 function estimateTaxCents(amountCents) {
-  return Math.round((amountCents * taxRate) / 100);
+  return Number((BigInt(amountCents) * BigInt(Math.round(taxRate * 100)) + 5000n) / 10000n);
 }
 
 function adjustmentCents(amountValue, shipValue, taxOverrideCents = null, includeTax = true) {
@@ -917,7 +917,8 @@ function initializeSingleDraftPersistence() {
   });
 
   // Run after the app's listeners and startup calculation have been installed.
-  restoreSingleDraft();
+  if (!urlApplied) restoreSingleDraft();
+  else saveSingleDraft();
 }
 
 function clearCalculatorStorage() {
@@ -940,7 +941,6 @@ function clearCalculatorStorage() {
 function resetCalculator({ returnFocusToReset = false } = {}) {
   if (currentMode === 'batch') {
     lastResetSnapshot = { mode: 'batch', rows: batchRowsData() };
-    window.clearBackerFeeDraft();
     renderBatchRows([createEmptyBatchRow(), createEmptyBatchRow()]);
     batchResults = [];
     batchStatus.textContent = '';
@@ -1963,7 +1963,8 @@ document.addEventListener('keydown', (event) => {
 
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault();
-    copyNote();
+    if (currentMode === 'batch') copyAllNotes();
+    else copyNote();
   }
 });
 
@@ -2009,7 +2010,7 @@ document.addEventListener('click', async (event) => {
 });
 
 loadSettings();
-applyUrlParams();
+const urlApplied = applyUrlParams();
 renderCustomPreset();
 updatePresetState();
 renderBatchRows(loadBatchDraft() ?? [createEmptyBatchRow(), createEmptyBatchRow()]);
@@ -2024,3 +2025,129 @@ if (backerInput.value && discountInput.value) {
 
 // Install draft autosave only after the app's own listeners and startup calculation exist.
 initializeSingleDraftPersistence();
+
+ // V3 productivity tools: use existing calculation and copy guards.
+const v3Key = 'backerfee-v3-tools';
+let v3 = { compact:false, hideMascot:false, presets:[], templates:[], history:[], mode:'single' };
+try {
+  const stored = JSON.parse(localStorage.getItem(v3Key) || '{}');
+  if (stored && typeof stored === 'object') {
+    for (const k of ['compact','hideMascot']) v3[k] = stored[k] === true;
+    for (const k of ['presets','templates','history']) if (Array.isArray(stored[k])) v3[k] = stored[k].slice(0,100);
+    if (stored.mode === 'batch') v3.mode = 'batch';
+  }
+} catch {}
+const v3Save = () => { try { localStorage.setItem(v3Key, JSON.stringify(v3)); } catch { v3Status.textContent = 'Local storage unavailable.'; } };
+const v3El = id => document.getElementById(id);
+const v3Status = v3El('v3Status');
+const v3Say = message => { v3Status.textContent = message; };
+function v3Options(select, items, label) {
+  select.replaceChildren(new Option(label,''));
+  items.forEach((item,i) => select.add(new Option(String(item.name || item),String(i))));
+}
+function v3Render() {
+  document.documentElement.classList.toggle('v3-compact',v3.compact);
+  document.documentElement.classList.toggle('v3-hide-mascot',v3.hideMascot);
+  v3El('v3Compact').checked = v3.compact;
+  v3El('v3Mascot').checked = v3.hideMascot;
+  v3Options(v3El('v3Presets'),v3.presets.map(x=>x+'%'),'Saved discounts');
+  v3Options(v3El('v3Templates'),v3.templates,'Saved note templates');
+  v3History();
+}
+function v3History() {
+  const query = v3El('v3Search').value.toLowerCase();
+  const select = v3El('v3History');
+  select.replaceChildren(new Option('Saved calculations',''));
+  v3.history.forEach((entry,i) => {
+    const label = new Date(entry.at).toLocaleString()+' · $'+entry.draft?.backer+' · '+entry.draft?.discount+'%';
+    if (label.toLowerCase().includes(query)) select.add(new Option(label,String(i)));
+  });
+}
+function v3Apply(el,value) { el.value = value; el.dispatchEvent(new Event('input',{bubbles:true})); }
+function v3Parse(line) {
+  const match = line.trim().match(/^(?:(.*?)\s*[,;\t]\s*)?\$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:[,;\t]|\s+)\s*-?\s*(\d+(?:\.\d{1,2})?)\s*%?$/);
+  if (!match || Number(match[3])>100 || Number(match[2].replace(/,/g,''))>999999999.99) return null;
+  return {name:(match[1]||'').slice(0,60),backer:match[2].replace(/,/g,''),discount:match[3]};
+}
+v3El('v3Import').addEventListener('click',()=>{
+  const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
+  const rows = lines.map(v3Parse);
+  if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
+  if (currentMode==='single' && rows.length===1) {
+    v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
+  } else {
+    const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
+    if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
+    setMode('batch');
+    renderBatchRows([...existing,...rows.map(row=>({...createEmptyBatchRow(),...row}))]);
+    calculateBatch();
+  }
+  v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
+});
+backerInput.addEventListener('paste',event=>{
+  const row=v3Parse(event.clipboardData?.getData('text')||'');
+  if (!row || row.name) return;
+  event.preventDefault(); v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
+});
+v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
+v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
+v3El('v3SavePreset').addEventListener('click',()=>{
+  const raw=discountInput.value.trim(), n=Number(raw);
+  if (!raw || !DECIMAL_PATTERN.test(raw) || n<0 || n>100) return v3Say('Enter a valid single-mode discount first.');
+  if (!v3.presets.includes(n) && v3.presets.length<30) v3.presets.push(n);
+  v3Save();v3Render();v3Say('Discount saved.');
+});
+v3El('v3Presets').addEventListener('change',e=>{
+  if (e.target.value!=='') {setMode('single');v3Apply(discountInput,String(v3.presets[Number(e.target.value)]));}
+});
+v3El('v3DeletePreset').addEventListener('click',()=>{
+  const i=v3El('v3Presets').value;if(i==='')return;v3.presets.splice(Number(i),1);v3Save();v3Render();
+});
+v3El('v3SaveTemplate').addEventListener('click',()=>{
+  const name=v3El('v3TemplateName').value.trim(), body=v3El('v3TemplateBody').value.trim();
+  if (!name || !body.includes('{fee}') || !body.includes('{taxStatement}')) return v3Say('Template requires a name, {fee}, and {taxStatement}.');
+  const index=v3.templates.findIndex(x=>x.name===name);
+  if(index>=0)v3.templates[index]={name,body};else if(v3.templates.length<30)v3.templates.push({name,body});
+  v3Save();v3Render();v3Say('Template saved.');
+});
+v3El('v3Templates').addEventListener('change',e=>{
+  const t=v3.templates[Number(e.target.value)];if(e.target.value===''||!t)return;
+  v3El('v3TemplateName').value=t.name;v3El('v3TemplateBody').value=t.body;
+});
+v3El('v3ApplyTemplate').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total first.');
+  const body=v3El('v3TemplateBody').value;
+  if(!body.includes('{fee}')||!body.includes('{taxStatement}'))return v3Say('Template must contain fee and tax statement.');
+  const statement=adjUseTaxInput.checked?'This fee includes your '+calculated.discount+'% discount and any local taxes.':'This fee reflects your '+calculated.discount+'% discount; local taxes are excluded.';
+  v3Apply(noteText,body.replaceAll('{fee}',money(noteFee(calculated))).replaceAll('{discount}',String(calculated.discount)).replaceAll('{taxStatement}',statement));
+  v3Say('Template applied. Review before copying.');
+});
+v3El('v3DeleteTemplate').addEventListener('click',()=>{const i=v3El('v3Templates').value;if(i==='')return;v3.templates.splice(Number(i),1);v3El('v3TemplateName').value='';v3El('v3TemplateBody').value='';v3Save();v3Render();});
+v3El('v3SaveHistory').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Only confirmed single calculations can be saved.');
+  v3.history.unshift({at:new Date().toISOString(),draft:readSingleDraftValues()});v3.history=v3.history.slice(0,100);v3Save();v3History();v3Say('Calculation saved locally.');
+});
+v3El('v3Search').addEventListener('input',v3History);
+v3El('v3RestoreHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;setMode('single');restoreSingleDraft(v3.history[Number(i)].draft,{persist:true});v3Say('Restored. Recheck the order in Minted.');});
+v3El('v3DeleteHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;v3.history.splice(Number(i),1);v3Save();v3History();});
+v3El('v3Export').addEventListener('click',()=>{
+  const csv=[['Date','Price','Discount','Amount','Tax','Shipping','Minted total'],...v3.history.map(({at,draft:d})=>[at,d.backer,d.discount,d.adjAmount,d.adjTax,d.adjShip,d.adjMintedTotal])].map(row=>row.map(value=>'"'+String(value??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='backerfee-history.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+let v3CopyIndex=0, v3CopySignature='';
+v3El('v3QuickCopy').addEventListener('click',async()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total before Quick Copy.');
+  const values=[adjAmount.value,adjTax.value,adjTotal.value,noteText.value], labels=['Amount','Tax','Total','Note'];
+  const signature=JSON.stringify(values);if(signature!==v3CopySignature){v3CopyIndex=0;v3CopySignature=signature;}
+  const i=v3CopyIndex;
+  try{await navigator.clipboard.writeText(values[i]);}catch{if(!fallbackCopy(values[i]))return v3Say('Clipboard unavailable.');}
+  v3CopyIndex=(i+1)%values.length;v3Say(labels[i]+' copied. Next: '+labels[v3CopyIndex]+'.');
+});
+document.addEventListener('keydown',e=>{
+  if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||!resetConfirmation.hidden)return;
+  if(e.code==='KeyQ'){e.preventDefault();v3El('v3QuickCopy').click();}
+  if(e.code==='KeyP'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+});
+for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
+if(v3.mode==='batch'&&!urlApplied)setMode('batch');
+v3Render();
