@@ -39,12 +39,12 @@ try {
     origin: new URL(baseUrl).origin
   }).catch(() => {});
   const page = await context.newPage();
-  const isProduction = new URL(baseUrl).hostname === 'backerfee.vercel.app';
+  const isProduction = ['backerfee.vercel.app','ny0r.github.io'].includes(new URL(baseUrl).hostname);
   const fontResponses = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith('/fonts/')) {
+    if (url.pathname.includes('/fonts/')) {
       fontResponses.push({ url: response.url(), status: response.status() });
     }
   });
@@ -533,6 +533,7 @@ try {
     localStorage.removeItem('backerfee-batch-draft-v1');
     localStorage.removeItem('backerfee-settings-v3');
     localStorage.removeItem('backerfee:draft');
+    localStorage.removeItem('backerfee-v3-tools');
   });
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForFunction(() => document.querySelectorAll('#batchRows .batch-row').length === 2, null, { timeout: 15000 });
