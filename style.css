@@ -2482,3 +2482,6 @@ html[data-theme="dark"] .calculator-card, html[data-theme="dark"] .history-card 
 .v3-hide-mascot #mascot { display:none!important; }
 @media(max-width:600px) { .v3-tools { padding:10px; } .v3-grid { grid-template-columns:1fr; } .v3-grid input:not([type=checkbox]),.v3-grid textarea,.v3-grid select { font-size:16px; } }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+
+#v3MascotPreview { width:56px;height:56px;background:url('mascots/afro-directions.webp') 50% 50% / 300% 300%; align-self:center; }
+#v3MascotPreview[hidden] { display:none; }
