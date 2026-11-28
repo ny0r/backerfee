@@ -113,9 +113,10 @@ test('recalculates batch inputs live without writing history', () => {
   assert.match(script, /function renderBatchRows\(rows\)[\s\S]*calculateBatch\(\);\s*\}/);
 });
 
-test('keeps settings local to the browser without a History feature', () => {
+test('keeps settings and V3 history local to the browser', () => {
   assert.match(script, /localStorage\.setItem\(STORAGE_KEYS\.settings/);
-  assert.doesNotMatch(script, /historyList|clearHistoryBtn|exportHistoryBtn|STORAGE_KEYS\.history|function addHistory/);
+  assert.match(script, /localStorage.setItem\(v3Key, JSON.stringify\(v3\)\)/);
+  assert.match(html, /id="v3History"/);
 });
 
 test('persists shipping settings and typed tax in Batch drafts', () => {
@@ -363,4 +364,12 @@ test('keeps the Reset dialog hidden until opened and guards customer-note copyin
   assert.ok(script.includes('if (!areBatchCustomerNotesReady(batchResults))'));
   assert.ok(html.includes('id="noteCopyGuard"'));
   assert.ok(html.includes('id="batchNoteGuard"'));
+});
+
+test('V3 controls exist and have accessible labels',()=>{
+  for(const id of ['v3Paste','v3Presets','v3Templates','v3TemplateName','v3TemplateBody','v3Search','v3History']) assert.ok(html.includes('for="'+id+'"'));
+  assert.ok(html.includes('id="v3Status" role="status"'));
+  const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+  assert.match(sw,/key.startsWith\(PREFIX\)/);
+  assert.match(sw,/request.mode === 'navigate'/);
 });
