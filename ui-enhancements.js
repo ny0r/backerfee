@@ -86,8 +86,13 @@ if (copyStatus) {
 
   new Image().src = 'mascots/afro-reactions.webp';
 
-  if (finePointer) {
+  if (finePointer && !reduceMotion) {
+    let pending = false;
     document.addEventListener('pointermove', (event) => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+      pending = false;
       if (poking || el.closest('[hidden]') || !el.getClientRects().length) return;
       const rect = el.getBoundingClientRect();
       const dx = event.clientX - (rect.left + rect.width / 2);
@@ -98,7 +103,8 @@ if (copyStatus) {
       }
       const slot = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
       el.style.backgroundPosition = pos(...CELLS[slot]);
-    });
+      });
+    }, { passive:true });
   }
 
   const react = () => {
