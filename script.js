@@ -2028,11 +2028,11 @@ initializeSingleDraftPersistence();
 
  // V3 productivity tools: use existing calculation and copy guards.
 const v3Key = 'backerfee-v3-tools';
-let v3 = { compact:false, hideMascot:false, presets:[], templates:[], history:[], mode:'single' };
+let v3 = { compact:false, hideMascot:true, presets:[], templates:[], history:[], mode:'single' };
 try {
   const stored = JSON.parse(localStorage.getItem(v3Key) || '{}');
   if (stored && typeof stored === 'object') {
-    for (const k of ['compact','hideMascot']) v3[k] = stored[k] === true;
+    for (const k of ['compact','hideMascot']) if (typeof stored[k] === 'boolean') v3[k] = stored[k];
     for (const k of ['presets','templates','history']) if (Array.isArray(stored[k])) v3[k] = stored[k].slice(0,100);
     if (stored.mode === 'batch') v3.mode = 'batch';
   }
@@ -2048,6 +2048,7 @@ function v3Options(select, items, label) {
 function v3Render() {
   document.documentElement.classList.toggle('v3-compact',v3.compact);
   document.documentElement.classList.toggle('v3-hide-mascot',v3.hideMascot);
+  v3El('v3MascotPreview').hidden = v3.hideMascot;
   v3El('v3Compact').checked = v3.compact;
   v3El('v3Mascot').checked = v3.hideMascot;
   v3Options(v3El('v3Presets'),v3.presets.map(x=>x+'%'),'Saved discounts');
@@ -2074,7 +2075,7 @@ v3El('v3Import').addEventListener('click',()=>{
   const rows = lines.map(v3Parse);
   if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
   if (currentMode==='single' && rows.length===1) {
-    v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
+    adjMintedTotal.value = ''; v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
   } else {
     const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
     if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
@@ -2082,12 +2083,13 @@ v3El('v3Import').addEventListener('click',()=>{
     renderBatchRows([...existing,...rows.map(row=>({...createEmptyBatchRow(),...row}))]);
     calculateBatch();
   }
+  v3.mode=currentMode; v3Save();
   v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
 });
 backerInput.addEventListener('paste',event=>{
   const row=v3Parse(event.clipboardData?.getData('text')||'');
   if (!row || row.name) return;
-  event.preventDefault(); v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
+  event.preventDefault(); adjMintedTotal.value = ''; v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
 });
 v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
 v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
@@ -2098,7 +2100,7 @@ v3El('v3SavePreset').addEventListener('click',()=>{
   v3Save();v3Render();v3Say('Discount saved.');
 });
 v3El('v3Presets').addEventListener('change',e=>{
-  if (e.target.value!=='') {setMode('single');v3Apply(discountInput,String(v3.presets[Number(e.target.value)]));}
+  if (e.target.value!=='') {setMode('single');v3.mode='single';v3Save();v3Apply(discountInput,String(v3.presets[Number(e.target.value)]));}
 });
 v3El('v3DeletePreset').addEventListener('click',()=>{
   const i=v3El('v3Presets').value;if(i==='')return;v3.presets.splice(Number(i),1);v3Save();v3Render();
@@ -2128,7 +2130,7 @@ v3El('v3SaveHistory').addEventListener('click',()=>{
   v3.history.unshift({at:new Date().toISOString(),draft:readSingleDraftValues()});v3.history=v3.history.slice(0,100);v3Save();v3History();v3Say('Calculation saved locally.');
 });
 v3El('v3Search').addEventListener('input',v3History);
-v3El('v3RestoreHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;setMode('single');restoreSingleDraft(v3.history[Number(i)].draft,{persist:true});v3Say('Restored. Recheck the order in Minted.');});
+v3El('v3RestoreHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;setMode('single');v3.mode='single';v3Save();restoreSingleDraft(v3.history[Number(i)].draft,{persist:true});v3Say('Restored. Recheck the order in Minted.');});
 v3El('v3DeleteHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;v3.history.splice(Number(i),1);v3Save();v3History();});
 v3El('v3Export').addEventListener('click',()=>{
   const csv=[['Date','Price','Discount','Amount','Tax','Shipping','Minted total'],...v3.history.map(({at,draft:d})=>[at,d.backer,d.discount,d.adjAmount,d.adjTax,d.adjShip,d.adjMintedTotal])].map(row=>row.map(value=>'"'+String(value??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
