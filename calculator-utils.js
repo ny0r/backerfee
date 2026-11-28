@@ -15,8 +15,12 @@ export function calculateFee(backer, discount) {
     throw new RangeError('Discount must be between 0 and 100.');
   }
 
-  const discountAmount = roundMoney(originalPrice * (discountPercent / 100));
-  const discountedPrice = roundMoney(originalPrice - discountAmount);
+  const originalCents = Math.round(roundMoney(originalPrice) * CENT);
+  if (!Number.isSafeInteger(originalCents)) throw new RangeError('Price exceeds safe cent precision.');
+  const basisPoints = Math.round(discountPercent * 100);
+  const discountCents = Number((BigInt(originalCents) * BigInt(basisPoints) + 5000n) / 10000n);
+  const discountAmount = discountCents / CENT;
+  const discountedPrice = (originalCents - discountCents) / CENT;
 
   return {
     backer: roundMoney(originalPrice),
