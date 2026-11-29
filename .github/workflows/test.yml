@@ -33,7 +33,10 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Build optimized release
-        run: node scripts/build.mjs
+        run: |
+          python3 -m venv /tmp/backerfee-fonts
+          /tmp/backerfee-fonts/bin/pip install 'fonttools[woff]'
+          FONT_PYTHON=/tmp/backerfee-fonts/bin/python node scripts/build.mjs
 
       - name: Start local app server
         run: |
