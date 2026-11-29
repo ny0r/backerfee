@@ -35,7 +35,9 @@ jobs:
       - name: Prepare static site
         run: |
           npm install --no-save esbuild@0.25.12
-          node scripts/build.mjs
+          python3 -m venv /tmp/backerfee-fonts
+          /tmp/backerfee-fonts/bin/pip install 'fonttools[woff]'
+          FONT_PYTHON=/tmp/backerfee-fonts/bin/python node scripts/build.mjs
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

@@ -33,7 +33,10 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Build optimized release
-        run: node scripts/build.mjs
+        run: |
+          python3 -m venv /tmp/backerfee-fonts
+          /tmp/backerfee-fonts/bin/pip install 'fonttools[woff]'
+          FONT_PYTHON=/tmp/backerfee-fonts/bin/python node scripts/build.mjs
 
       - name: Start local app server
         run: |
@@ -62,6 +65,7 @@ jobs:
           BROWSER=firefox node tests/browser/v3.spec.mjs
           BROWSER=webkit node tests/browser/v3.spec.mjs
           node tests/browser/v31.spec.mjs
+          node tests/browser/v32.spec.mjs
 
       - name: Accessibility and Lighthouse reports
         env:
@@ -83,7 +87,7 @@ jobs:
           status=000
           for i in $(seq 1 36); do
             status=$(curl --location --silent --show-error --max-time 15 -o /tmp/backerfee-production.html -w '%{http_code}' "$PRODUCTION_URL" 2>/dev/null || true)
-            if [[ "$status" == "200" ]] && grep -q 'id="v31OpenTools"' /tmp/backerfee-production.html; then
+            if [[ "$status" == "200" ]] && grep -q 'id="w32Heading"' /tmp/backerfee-production.html; then
               ready=1
               break
             fi
@@ -111,6 +115,7 @@ jobs:
           node tests/browser/batch-layout.spec.mjs
           node tests/browser/v3.spec.mjs
           node tests/browser/v31.spec.mjs
+          node tests/browser/v32.spec.mjs
 
       
       - name: Upload browser screenshots

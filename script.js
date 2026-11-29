@@ -1,4 +1,5 @@
-import { v3Parse, normalizePreferences, readBackup } from './productivity-utils.js';
+import { parseOrderLine, freshBatchCopy, bulkDiscount, moveRow, dailySummary } from './workflow-utils.js';
+import { normalizePreferences, readBackup } from './productivity-utils.js';
 import { buildCustomerNote, calculateAdjustment, calculateFee, formatMoney } from './calculator-utils.js';
 
 const STORAGE_KEYS = {
@@ -1382,6 +1383,7 @@ function calculateBatch() {
       ? results.length + ' row' + (results.length === 1 ? '' : 's') + ' calculated.'
       : 'Enter details in at least one row.');
 
+  document.dispatchEvent(new Event('backerfee:updated'));
   saveBatchDraft();
   return results;
 }
@@ -2070,7 +2072,7 @@ function v3Apply(el,value) { el.value = value; el.dispatchEvent(new Event('input
 
 v3El('v3Import').addEventListener('click',()=>{
   const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
-  const rows = lines.map(v3Parse);
+  const rows = lines.map(parseOrderLine);
   if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
   if (currentMode==='single' && rows.length===1) {
     adjMintedTotal.value = ''; v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
@@ -2085,7 +2087,7 @@ v3El('v3Import').addEventListener('click',()=>{
   v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
 });
 backerInput.addEventListener('paste',event=>{
-  const row=v3Parse(event.clipboardData?.getData('text')||'');
+  const row=parseOrderLine(event.clipboardData?.getData('text')||'');
   if (!row || row.name) return;
   event.preventDefault(); adjMintedTotal.value = ''; v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
 });
@@ -2145,8 +2147,13 @@ v3El('v3QuickCopy').addEventListener('click',async()=>{
 });
 document.addEventListener('keydown',e=>{
   if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||!resetConfirmation.hidden)return;
-  if(e.code==='KeyQ'){e.preventDefault();v3El('v3QuickCopy').click();}
-  if(e.code==='KeyP'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(e.defaultPrevented||e.shiftKey||e.isComposing)return;
+  const action=Object.keys(w32Keys).find(k=>'Key'+w32Keys[k]===e.code);
+  if(!action)return;
+  if(action==='paste'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(action==='copy'){e.preventDefault();v3El('v3QuickCopy').click();}
+  if(action==='undo'&&currentMode==='batch'&&!w32('w32Undo').disabled){e.preventDefault();w32('w32Undo').click();}
+  if(action==='redo'&&currentMode==='batch'&&!w32('w32Redo').disabled){e.preventDefault();w32('w32Redo').click();}
 });
 for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
 if(v3.mode==='batch'&&!urlApplied)setMode('batch');
@@ -2188,3 +2195,85 @@ for(const tab of modeTabs){
 }
 new MutationObserver(syncModeTabFocus).observe(modeSingleBtn,{attributes:true,attributeFilter:['aria-selected']});
 syncModeTabFocus();
+
+/* V3.2 workflow controls: only existing confirmation predicates authorize completion. */
+const w32=id=>document.getElementById(id);
+const w32Key='backerfee-workflow-v1';
+let w32Records=[];
+try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(data))w32Records=data.filter(r=>r&&typeof r.day==='string'&&Number.isSafeInteger(r.cents)&&r.cents>=0).slice(-2000);}catch{}
+const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const w32Say=t=>{w32('w32Status').textContent=t;};
+const w32Undo=[],w32Redo=[];
+const w32Snapshot=()=>({rows:batchRowsData()});
+function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
+function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
+function w32Travel(from,to){if(!from.length)return;to.push(w32Snapshot());w32Restore(from.pop());}
+function w32BatchReady(){return areBatchCustomerNotesReady(batchResults) && batchRowsData().filter(r=>r.backer.trim()||r.discount.trim()||r.name.trim()).length===batchResults.length;}
+function w32Ready(item){return item&&getBatchCustomerNoteBlockers([item]).length===0;}
+function w32Render(){
+ const stats=dailySummary(w32Records,w32Day());
+ w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
+ const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
+ w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
+ w32('w32Complete').disabled=!ready;
+ w32('w32Undo').disabled=!w32Undo.length;w32('w32Redo').disabled=!w32Redo.length;
+ w32('w32BatchActions').hidden=currentMode!=='batch';
+ for(const row of batchRows.querySelectorAll('.batch-row')){
+  const item=batchResults.find(x=>x.rowId===Number(row.dataset.id));
+  let controls=row.querySelector('.w32-row-controls');
+  if(!controls){
+   controls=document.createElement('div');controls.className='w32-row-controls';
+   controls.innerHTML='<span class="w32-row-status"></span><button type="button" data-w32="duplicate">Duplicate</button><button type="button" data-w32="up" aria-label="Move card up">↑</button><button type="button" data-w32="down" aria-label="Move card down">↓</button><button type="button" data-w32="drag" draggable="true" aria-label="Drag to reorder card">↕</button>';
+   row.append(controls);
+  }
+  controls.querySelector('.w32-row-status').textContent=w32Ready(item)?'Confirmed':item?'Needs Minted confirmation':'Awaiting details';
+  controls.querySelector('[data-w32="up"]').disabled=!row.previousElementSibling;
+  controls.querySelector('[data-w32="down"]').disabled=!row.nextElementSibling;
+ }
+}
+let w32Scheduled=false;
+function w32Schedule(){if(w32Scheduled)return;w32Scheduled=true;queueMicrotask(()=>{w32Scheduled=false;w32Render();});}
+document.addEventListener('backerfee:updated',w32Schedule);
+document.addEventListener('input',w32Schedule);
+document.addEventListener('change',w32Schedule);
+document.addEventListener('click',w32Schedule);
+w32('w32Undo').addEventListener('click',()=>w32Travel(w32Undo,w32Redo));
+w32('w32Redo').addEventListener('click',()=>w32Travel(w32Redo,w32Undo));
+w32('w32BulkApply').addEventListener('click',()=>{
+ if(currentMode!=='batch')return;
+ try{const rows=bulkDiscount(batchRowsData(),w32('w32Bulk').value);w32Change(()=>renderBatchRows(rows));w32Say('Discount applied. Changed cards require fresh Minted confirmation.');}catch{w32Say('Enter a discount from 0 to 100 with up to two decimals.');}
+});
+batchRows.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-w32]');if(!btn)return;
+ const row=btn.closest('.batch-row'),rows=batchRowsData(),i=rows.findIndex(x=>x.id===Number(row.dataset.id));
+ if(i<0)return;
+ if(btn.dataset.w32==='duplicate'){if(rows.length>=100)return w32Say('Batch limit: 100 cards.');w32Change(()=>{rows.splice(i+1,0,freshBatchCopy(rows[i],createEmptyBatchRow().id));renderBatchRows(rows);});}
+ if(['up','down'].includes(btn.dataset.w32)){const j=i+(btn.dataset.w32==='up'?-1:1);w32Change(()=>renderBatchRows(moveRow(rows,i,j)));batchRows.children[j]?.querySelector('[data-w32="'+btn.dataset.w32+'"]')?.focus();}
+});
+let w32Drag=null;
+batchRows.addEventListener('dragstart',e=>{if(!e.target.closest('[data-w32="drag"]'))return;w32Drag=Number(e.target.closest('.batch-row').dataset.id);e.dataTransfer.setData('text/plain',String(w32Drag));e.dataTransfer.effectAllowed='move';});
+batchRows.addEventListener('dragover',e=>{if(w32Drag!==null&&e.target.closest('.batch-row'))e.preventDefault();});
+batchRows.addEventListener('dragend',()=>{w32Drag=null;});
+batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');if(w32Drag===null||!row)return;e.preventDefault();const rows=batchRowsData(),from=rows.findIndex(x=>x.id===w32Drag),to=rows.findIndex(x=>x.id===Number(row.dataset.id));w32Drag=null;if(from!==to&&from>=0&&to>=0)w32Change(()=>renderBatchRows(moveRow(rows,from,to)));});
+w32('w32Complete').addEventListener('click',()=>{
+ const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
+ if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
+ if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
+ const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
+ try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w32Say('Completion recorded locally.');}catch{w32Say('Unable to save activity.');}
+ w32Render();
+});
+w32('w32Recent').addEventListener('click',()=>{w32Say(w32Records.slice(-5).reverse().map(r=>new Date(r.at).toLocaleString()+' · '+money(r.cents/100)).join(' | ')||'No recorded completions.');});
+w32Render();
+
+const w32Defaults={paste:'P',copy:'Q',undo:'U',redo:'R'};
+const w32KeyFields={paste:'w32PasteKey',copy:'w32CopyKey',undo:'w32UndoKey',redo:'w32RedoKey'};
+const w32ValidKeys=k=>k&&Object.keys(w32Defaults).every(a=>typeof k[a]==='string'&&/^[A-Z]$/.test(k[a]))&&new Set(Object.keys(w32Defaults).map(a=>k[a])).size===4;
+let w32Keys={...w32Defaults};
+try{const saved=JSON.parse(localStorage.getItem('backerfee-shortcuts-v1'));if(w32ValidKeys(saved))w32Keys=Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,saved[a]]));}catch{}
+function w32ShowKeys(){for(const [a,id] of Object.entries(w32KeyFields))w32(id).value=w32Keys[a];w32('w32ShortcutHint').textContent='Alt+'+w32Keys.paste+': paste · Alt+'+w32Keys.copy+': quick copy';}
+for(const id of Object.values(w32KeyFields)){const el=w32(id);for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){const option=document.createElement('option');option.value=letter;option.textContent='Alt + '+letter;el.append(option);}}
+function w32SaveKeys(keys){if(!w32ValidKeys(keys))return w32Say('Choose four different letters.');try{localStorage.setItem('backerfee-shortcuts-v1',JSON.stringify(keys));w32Keys=keys;w32ShowKeys();w32Say('Keyboard shortcuts saved.');}catch{w32Say('Unable to save shortcuts.');}}
+w32('w32SaveKeys').addEventListener('click',()=>w32SaveKeys(Object.fromEntries(Object.entries(w32KeyFields).map(([a,id])=>[a,w32(id).value]))));
+w32('w32DefaultKeys').addEventListener('click',()=>w32SaveKeys({...w32Defaults}));
+w32ShowKeys();
