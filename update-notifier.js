@@ -22,6 +22,7 @@
     'calculator-utils.js',
     'productivity-utils.js',
     'workflow-utils.js',
+    'intelligence-utils.js',
     'sw.js',
     'style.css',
     'update-notifier.js',
