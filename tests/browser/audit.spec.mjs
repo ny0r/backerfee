@@ -5,7 +5,8 @@ const browser=await chromium.launch({headless:true});
 try{
  const findings=[];
  for(const width of [1440,375]){
-  const page=await browser.newPage({viewport:{width,height:900}});
+  const context=await browser.newContext({viewport:{width,height:900}});
+  const page=await context.newPage();
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:4173/');
   await page.locator('#v31OpenTools').click();
   for(const theme of ['light','dark']){
@@ -16,7 +17,7 @@ try{
     findings.push({width,theme,mode,violations:result.violations,incomplete:result.incomplete});
    }
   }
-  await page.close();
+  await context.close();
  }
  await mkdir('artifacts/audit',{recursive:true});
  await writeFile('artifacts/audit/axe.json',JSON.stringify(findings,null,2));
