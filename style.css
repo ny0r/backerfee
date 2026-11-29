@@ -2497,5 +2497,7 @@ html[data-theme="dark"] .calculator-card, html[data-theme="dark"] .history-card 
   .v3-grid section { padding:10px; }
   .v3-tools { overflow-wrap:anywhere; }
   #v31OpenTools { padding-inline:8px; }
-  .header-actions { flex-wrap:wrap; justify-content:flex-end; }
+  .header-row { flex-wrap:wrap; gap:10px; }
+  .header-row > * { min-width:0; max-width:100%; }
+  .header-actions { flex:1 1 100%; flex-wrap:wrap; justify-content:flex-start; gap:6px; }
 }
