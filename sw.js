@@ -2,7 +2,7 @@
  * in-app update notifier keeps working); the cache is only a fallback. */
 const BASE = self.registration.scope;
 const PREFIX = 'backerfee:' + new URL(BASE).pathname + ':';
-const CACHE = PREFIX + 'v3.2.0';
+const CACHE = PREFIX + 'v3.3.0';
 const SHELL = [
   './', './index.html', './style.css', './script.js', './calculator-utils.js',
   './productivity-utils.js', './workflow-utils.js', './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
