@@ -2147,8 +2147,13 @@ v3El('v3QuickCopy').addEventListener('click',async()=>{
 });
 document.addEventListener('keydown',e=>{
   if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||!resetConfirmation.hidden)return;
-  if(e.code==='KeyQ'){e.preventDefault();v3El('v3QuickCopy').click();}
-  if(e.code==='KeyP'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(e.defaultPrevented||e.shiftKey||e.isComposing)return;
+  const action=Object.keys(w32Keys).find(k=>'Key'+w32Keys[k]===e.code);
+  if(!action)return;
+  if(action==='paste'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(action==='copy'){e.preventDefault();v3El('v3QuickCopy').click();}
+  if(action==='undo'&&currentMode==='batch'&&!w32('w32Undo').disabled){e.preventDefault();w32('w32Undo').click();}
+  if(action==='redo'&&currentMode==='batch'&&!w32('w32Redo').disabled){e.preventDefault();w32('w32Redo').click();}
 });
 for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
 if(v3.mode==='batch'&&!urlApplied)setMode('batch');
@@ -2260,3 +2265,15 @@ w32('w32Complete').addEventListener('click',()=>{
 });
 w32('w32Recent').addEventListener('click',()=>{w32Say(w32Records.slice(-5).reverse().map(r=>new Date(r.at).toLocaleString()+' · '+money(r.cents/100)).join(' | ')||'No recorded completions.');});
 w32Render();
+
+const w32Defaults={paste:'P',copy:'Q',undo:'U',redo:'R'};
+const w32KeyFields={paste:'w32PasteKey',copy:'w32CopyKey',undo:'w32UndoKey',redo:'w32RedoKey'};
+const w32ValidKeys=k=>k&&Object.keys(w32Defaults).every(a=>typeof k[a]==='string'&&/^[A-Z]$/.test(k[a]))&&new Set(Object.keys(w32Defaults).map(a=>k[a])).size===4;
+let w32Keys={...w32Defaults};
+try{const saved=JSON.parse(localStorage.getItem('backerfee-shortcuts-v1'));if(w32ValidKeys(saved))w32Keys=Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,saved[a]]));}catch{}
+function w32ShowKeys(){for(const [a,id] of Object.entries(w32KeyFields))w32(id).value=w32Keys[a];w32('w32ShortcutHint').textContent='Alt+'+w32Keys.paste+': paste · Alt+'+w32Keys.copy+': quick copy';}
+for(const id of Object.values(w32KeyFields)){const el=w32(id);for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){const option=document.createElement('option');option.value=letter;option.textContent='Alt + '+letter;el.append(option);}}
+function w32SaveKeys(keys){if(!w32ValidKeys(keys))return w32Say('Choose four different letters.');try{localStorage.setItem('backerfee-shortcuts-v1',JSON.stringify(keys));w32Keys=keys;w32ShowKeys();w32Say('Keyboard shortcuts saved.');}catch{w32Say('Unable to save shortcuts.');}}
+w32('w32SaveKeys').addEventListener('click',()=>w32SaveKeys(Object.fromEntries(Object.entries(w32KeyFields).map(([a,id])=>[a,w32(id).value]))));
+w32('w32DefaultKeys').addEventListener('click',()=>w32SaveKeys({...w32Defaults}));
+w32ShowKeys();
