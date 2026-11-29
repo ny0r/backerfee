@@ -5,7 +5,17 @@ try{
  const page=await browser.newPage({viewport:{width:375,height:900},reducedMotion:'reduce'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(process.env.BASE_URL||'http://127.0.0.1:4173/');
- await page.locator('#v31OpenTools').click();
+ await page.locator('.w32-shortcuts summary').click();
+ await page.locator('#w32PasteKey').selectOption('K');
+ await page.locator('#w32SaveKeys').click();
+ await page.keyboard.press('Alt+k');
+ assert.equal(await page.locator('#v3Paste').evaluate(el=>el===document.activeElement),true);
+ await page.locator('#w32CopyKey').selectOption('K');
+ await page.locator('#w32SaveKeys').click();
+ assert.match(await page.locator('#w32Status').textContent(),/different letters/);
+ await page.reload();
+ await page.keyboard.press('Alt+k');
+ assert.equal(await page.locator('#v3Paste').evaluate(el=>el===document.activeElement),true);
  await page.locator('#v3Paste').fill('Original price: $100 Discount: 20%');
  await page.locator('#v3Import').click();
  assert.equal(Number(await page.locator('#adjAmount').inputValue()),80);
