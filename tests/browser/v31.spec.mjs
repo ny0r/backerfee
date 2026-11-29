@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const browser=await chromium.launch({headless:true});
+try{
+ const context=await browser.newContext({viewport:{width:375,height:812},acceptDownloads:true});
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(process.env.BASE_URL||'http://127.0.0.1:4173/');
+ await page.locator('#modeSingleBtn').focus();
+ await page.keyboard.press('ArrowRight');
+ assert.equal(await page.locator('#modeBatchBtn').getAttribute('aria-selected'),'true');
+ await page.keyboard.press('Home');
+ assert.equal(await page.locator('#modeSingleBtn').getAttribute('aria-selected'),'true');
+ await page.locator('#v31OpenTools').click();
+ assert.equal(await page.locator('#v3Paste').evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#v3Tools').getAttribute('open'),null);
+ await page.locator('#v31OpenTools').click();
+ await page.locator('#v3Compact').check();
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#v31Backup').click();
+ const download=await downloadPromise;
+ assert.equal(download.suggestedFilename(),'backerfee-preferences.json');
+ page.once('dialog',d=>d.accept());
+ await page.locator('#v31Restore').setInputFiles({name:'prefs.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'backerfee-preferences',version:1,preferences:{compact:false,presets:[23]},theme:'dark'}))});
+ await page.waitForFunction(()=>document.querySelector('#v3Status').textContent.includes('Preferences restored'));
+ assert.equal(await page.locator('#v3Compact').isChecked(),false);
+ assert.equal(await page.locator('#v3Presets option').nth(1).textContent(),'23%');
+ await page.evaluate(()=>navigator.serviceWorker.ready);
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ await context.setOffline(true);
+ await page.reload();
+ await page.locator('#backer').fill('100');
+ await page.locator('#discount').fill('20');
+ assert.equal(await page.locator('#adjAmount').inputValue(),'80.00');
+ assert.deepEqual(errors,[]);
+ await context.setOffline(false);
+ await context.close();
+}finally{await browser.close();}

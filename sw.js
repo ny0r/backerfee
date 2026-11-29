@@ -2,10 +2,10 @@
  * in-app update notifier keeps working); the cache is only a fallback. */
 const BASE = self.registration.scope;
 const PREFIX = 'backerfee:' + new URL(BASE).pathname + ':';
-const CACHE = PREFIX + 'v3';
+const CACHE = PREFIX + 'v3.1.0';
 const SHELL = [
   './', './index.html', './style.css', './script.js', './calculator-utils.js',
-  './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
+  './productivity-utils.js', './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
   './fonts/fonts.css', './fonts/poppins-400.woff', './fonts/poppins-500.woff',
   './fonts/poppins-600.woff', './fonts/poppins-700.woff',
   './mascots/afro-directions.webp', './mascots/afro-reactions.webp',
@@ -29,10 +29,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || !request.url.startsWith(BASE)) return;
   event.respondWith(
     fetch(request)
-      .then((response) => {
+      .then(async (response) => {
         if (response.ok && response.type === 'basic') {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
+          try { await (await caches.open(CACHE)).put(request, copy); } catch { /* Cache quota must not block online use. */ }
         }
         return response;
       })

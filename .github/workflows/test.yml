@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
 
@@ -27,14 +27,17 @@ jobs:
         run: npm test
 
       - name: Install Playwright for browser QA
-        run: npm install --no-save playwright
+        run: npm install --no-save playwright @axe-core/playwright lighthouse esbuild@0.25.12
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Build optimized release
+        run: node scripts/build.mjs
 
       - name: Start local app server
         run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/backerfee-http.log 2>&1 &
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site > /tmp/backerfee-http.log 2>&1 &
           for i in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
               exit 0
@@ -52,6 +55,23 @@ jobs:
           node tests/browser/batch-layout.spec.mjs
           node tests/browser/v3.spec.mjs
 
+      - name: Cross-browser and offline checks
+        env:
+          BASE_URL: http://127.0.0.1:4173/
+        run: |
+          BROWSER=firefox node tests/browser/v3.spec.mjs
+          BROWSER=webkit node tests/browser/v3.spec.mjs
+          node tests/browser/v31.spec.mjs
+
+      - name: Accessibility and Lighthouse reports
+        env:
+          BASE_URL: http://127.0.0.1:4173/
+        run: |
+          mkdir -p artifacts/audit
+          node tests/browser/audit.spec.mjs
+          export CHROME_PATH="$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")"
+          npx lighthouse "$BASE_URL" --chrome-flags="--headless --no-sandbox" --output=json --output-path=artifacts/audit/lighthouse.json --only-categories=performance,accessibility,best-practices
+
       - name: Wait for production page and mascot assets
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -63,7 +83,7 @@ jobs:
           status=000
           for i in $(seq 1 36); do
             status=$(curl --location --silent --show-error --max-time 15 -o /tmp/backerfee-production.html -w '%{http_code}' "$PRODUCTION_URL" 2>/dev/null || true)
-            if [[ "$status" == "200" ]] && grep -q 'id="v3Tools"' /tmp/backerfee-production.html; then
+            if [[ "$status" == "200" ]] && grep -q 'id="v31OpenTools"' /tmp/backerfee-production.html; then
               ready=1
               break
             fi
@@ -87,12 +107,15 @@ jobs:
         env:
           BASE_URL: https://ny0r.github.io/backerfee/
           SCREENSHOT_DIR: artifacts/production
-        run: node tests/browser/batch-layout.spec.mjs
+        run: |
+          node tests/browser/batch-layout.spec.mjs
+          node tests/browser/v3.spec.mjs
+          node tests/browser/v31.spec.mjs
 
       
       - name: Upload browser screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: batch-layout-browser-screenshots
           path: artifacts/

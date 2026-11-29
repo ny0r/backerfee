@@ -2,7 +2,7 @@
 
 :root {
   --ink: #3d3b45;
-  --muted: #777481;
+  --muted: #635f6d;
   --paper: rgba(255,255,255,.96);
   --paper-2: #fcfbfd;
   --line: #e8e4eb;
@@ -15,7 +15,7 @@
   --success: #47795f;
   --shadow: 0 24px 70px rgba(58, 42, 70, .16);
   --page-bg: linear-gradient(135deg, #eee6f0 0%, #f7eee9 50%, #e8edf4 100%);
-  --focus-ring: rgba(122,90,150,.35);
+  --focus-ring: #72548c;
 }
 
 html[data-theme="dark"] {
@@ -2485,3 +2485,28 @@ html[data-theme="dark"] .calculator-card, html[data-theme="dark"] .history-card 
 
 #v3MascotPreview { width:56px;height:56px;background:url('mascots/afro-directions.webp') 50% 50% / 300% 300%; align-self:center; }
 #v3MascotPreview[hidden] { display:none; }
+
+/* V3.1 accessible focus and small-screen controls */
+#v31OpenTools { min-height:44px; }
+.v3-tools summary { min-height:44px; display:list-item; }
+.v3-grid input[type=file] { max-width:100%; overflow:hidden; }
+.v3-grid input[type=checkbox] { inline-size:18px; block-size:18px; vertical-align:middle; accent-color:var(--accent); }
+.v3-grid label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; min-height:32px; }
+.v3-grid select:focus-visible, .mode-tab:focus-visible, #v31OpenTools:focus-visible { outline:3px solid var(--focus-ring); outline-offset:2px; }
+@media(max-width:600px) {
+  .v3-grid section { padding:10px; }
+  .v3-tools { overflow-wrap:anywhere; }
+  #v31OpenTools { padding-inline:8px; }
+  .header-row { flex-wrap:wrap; gap:10px; }
+  .header-row > * { min-width:0; max-width:100%; }
+  .header-actions { flex:1 1 100%; flex-wrap:wrap; justify-content:flex-start; gap:6px; }
+}
+
+/* Maintain readable contrast even while switching modes and themes. */
+.mode-tab, #resetBtn, .v3-grid .secondary-btn { transition-property: transform, box-shadow; }
+.mode-tab:not([aria-selected="true"]) { color:var(--ink); background:transparent; }
+.mode-tab[aria-selected="true"] { color:#fff; background:#694980; }
+html[data-theme="dark"] .mode-tab[aria-selected="true"] { color:#1b1030; background:var(--grad-accent); }
+html[data-theme="dark"] .mode-tab:not([aria-selected="true"]) { color:var(--ink); background:transparent; }
+html[data-theme="dark"] #resetBtn, html[data-theme="dark"] .v3-grid .secondary-btn { color:var(--ink); background:var(--paper-2); }
+html[data-theme="dark"] #resetBtn:hover, html[data-theme="dark"] .v3-grid .secondary-btn:hover { color:var(--ink); background:var(--soft); }
