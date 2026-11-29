@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
 
@@ -27,14 +27,17 @@ jobs:
         run: npm test
 
       - name: Install Playwright for browser QA
-        run: npm install --no-save playwright @axe-core/playwright lighthouse
+        run: npm install --no-save playwright @axe-core/playwright lighthouse esbuild@0.25.12
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium firefox webkit
 
+      - name: Build optimized release
+        run: node scripts/build.mjs
+
       - name: Start local app server
         run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/backerfee-http.log 2>&1 &
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site > /tmp/backerfee-http.log 2>&1 &
           for i in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
               exit 0
@@ -112,7 +115,7 @@ jobs:
       
       - name: Upload browser screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: batch-layout-browser-screenshots
           path: artifacts/
