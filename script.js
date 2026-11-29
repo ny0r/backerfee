@@ -736,6 +736,7 @@ function isSingleCustomerNoteReady() {
   const mintedTotal = readAdjustmentField(adjMintedTotal);
   const totalMatches = !mintedTotal.empty && mintedTotal.ok &&
     Number.isSafeInteger(currentAdjustment.totalCents) &&
+    Math.round(mintedTotal.value * 100) === currentAdjustment.totalCents &&
     adjMintedTotalCheck.textContent.trim() === 'Matches Minted';
   if (!totalMatches) return false;
 
@@ -1276,6 +1277,7 @@ function renderBatchRows(rows) {
 
     amountInput.addEventListener('input', () => {
       row.dataset.amountEdited = '1';
+      row.dataset.taxEdited = '';
       calculateBatch();
     });
     amountInput.addEventListener('blur', () => {
@@ -1433,6 +1435,8 @@ function getBatchCustomerNoteBlockers(results) {
     const tax = readAdjustmentField(taxInput);
     const mintedTotal = readAdjustmentField(mintedTotalInput);
     const totalMatches = !mintedTotal.empty && mintedTotal.ok &&
+      Number.isSafeInteger(item.adjustment.totalCents) &&
+      Math.round(mintedTotal.value * 100) === item.adjustment.totalCents &&
       mintedTotalStatus.textContent.trim() === 'Matches Minted';
 
     if (useTaxInput.checked &&
@@ -1754,6 +1758,7 @@ form.addEventListener('submit', (event) => event.preventDefault());
 resetBtn.addEventListener('click', requestReset);
  [adjAmount, adjShipInput].forEach((el) => {
   el.addEventListener('input', () => {
+    if (el === adjAmount) adjTax.dataset.taxEdited = '';
     computeAdjustment();
     if (el === adjShipInput) saveSettings();
   });
