@@ -2280,10 +2280,10 @@ w32('w32Complete').addEventListener('click',()=>{
  if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
  if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
  const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
- try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');}catch{w32Say('Unable to save activity.');}
+ try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();}catch{w32Say('Unable to save activity.');}
  w32Render();
 });
-w32('w32Recent').addEventListener('click',()=>{w32Say(w32Records.slice(-5).reverse().map(r=>new Date(r.at).toLocaleString()+' · '+money(r.cents/100)).join(' | ')||'No recorded completions.');});
+w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
 w32Render();
 
 const w32Defaults={paste:'P',copy:'Q',undo:'U',redo:'R'};
@@ -2297,3 +2297,58 @@ function w32SaveKeys(keys){if(!w32ValidKeys(keys))return w32Say('Choose four dif
 w32('w32SaveKeys').addEventListener('click',()=>w32SaveKeys(Object.fromEntries(Object.entries(w32KeyFields).map(([a,id])=>[a,w32(id).value]))));
 w32('w32DefaultKeys').addEventListener('click',()=>w32SaveKeys({...w32Defaults}));
 w32ShowKeys();
+
+/* V3.3 local data management. No order identifiers or customer notes exported. */
+function w33Date(value){
+ if(typeof value!=='string')return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
+ const m=value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+ return m?m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'):'';
+}
+function w33Filtered(){
+ const from=w32('w33From').value,to=w32('w33To').value;
+ if(from&&to&&from>to)return null;
+ return w32Records.filter(r=>{const day=w33Date(r.day);return (!from&&!to)||!!day&&(!from||day>=from)&&(!to||day<=to);});
+}
+function w33RenderHistory(){
+ const rows=w33Filtered(),list=w32('w33HistoryList');
+ list.replaceChildren();
+ w32('w33Export').disabled=!rows?.length;
+ w32('w33Clear').disabled=!w32Records.length;
+ if(!rows){w32('w33HistoryTotal').textContent='Start date must not be after end date.';return;}
+ const total=rows.reduce((n,r)=>n+r.cents,0);
+ w32('w33HistoryTotal').textContent=rows.length+' recorded calculations · '+money(total/100)+' total adjustments'+(rows.length>100?' · showing latest 100':'');
+ for(const r of rows.slice(-100).reverse()){
+  const li=document.createElement('li');
+  const date=new Date(r.at);
+  li.textContent=(Number.isFinite(date.getTime())?date.toLocaleString('en-PH',{timeZone:'Asia/Manila'}):w33Date(r.day)||'Unknown date')+' · '+money(r.cents/100);
+  list.append(li);
+ }
+}
+function w33Download(name,content,type){
+ const url=URL.createObjectURL(new Blob([content],{type}));
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+for(const id of ['w33From','w33To'])w32(id).addEventListener('input',w33RenderHistory);
+w32('w33History').addEventListener('toggle',()=>{if(w32('w33History').open)w33RenderHistory();});
+w32('w33Export').addEventListener('click',()=>{
+ const rows=w33Filtered();if(!rows?.length)return;
+ const lines=rows.map(r=>{const at=new Date(r.at);return [w33Date(r.day),Number.isFinite(at.getTime())?at.toISOString():'',(r.cents/100).toFixed(2)].join(',');});
+ w33Download('backerfee-activity.csv',['Date (PHT),Recorded at (UTC),Adjustment (USD)',...lines].join('\r\n'),'text/csv;charset=utf-8');
+});
+w32('w33Clear').addEventListener('click',()=>{
+ if(!window.confirm('Permanently clear all local activity history? Calculator drafts, preferences and the last completion lock will remain.'))return;
+ try{localStorage.removeItem(w32Key);w32Records=[];w32Render();w33RenderHistory();w32Say('Activity history cleared.');}catch{w32Say('Unable to clear activity.');}
+});
+w32('w33KeysExport').addEventListener('click',()=>w33Download('backerfee-shortcuts.json',JSON.stringify({format:'backerfee-shortcuts',version:1,shortcuts:w32Keys},null,2),'application/json'));
+w32('w33KeysImport').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>8192)throw new Error('Invalid size');
+  const data=JSON.parse(await file.text());
+  if(data.format!=='backerfee-shortcuts'||data.version!==1||!w32ValidKeys(data.shortcuts))throw new Error('Invalid backup');
+  if(!window.confirm('Replace keyboard shortcuts with this backup?'))return;
+  w32SaveKeys(Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,data.shortcuts[a]])));
+ }catch{w32Say('Invalid shortcut backup. No shortcuts changed.');}
+});
+w33RenderHistory();
