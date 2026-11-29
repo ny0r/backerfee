@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-const browser=await chromium.launch({headless:true});
+import { chromium, firefox, webkit } from 'playwright';
+const engine={chromium,firefox,webkit}[process.env.BROWSER||'chromium'];
+const browser=await engine.launch({headless:true});
 try {
  for(const width of [1440,375,320]){
   const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
