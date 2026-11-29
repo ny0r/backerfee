@@ -59,3 +59,9 @@ The app is an installable web app. A small service worker (`sw.js`) caches the a
 Open Productivity tools & settings below the calculator. Paste a price and discount (e.g. `100, 20%`) or one named card per line (e.g. `Holiday, 49.99, 15%`). Multi-row imports append to Batch. Existing single and batch drafts are retained locally, and the last selected mode is restored. URL parameters take priority over the single draft.
 
 Alt+P opens Smart Paste; Alt+Q cycles through confirmed single-mode Amount, Tax, Total and Note; Ctrl/Cmd+Enter copies the active mode's note subject to its existing confirmation guard. Compact layout, mascot visibility, multiple discounts, single-mode templates and up to 100 manually saved confirmed single calculations are stored locally. Templates require {fee} and {taxStatement}; {discount} is optional. History supports search, restore, removal and CSV export. Recheck restored values against the actual order. Never store customer information in templates or history.
+
+## V3.1 stability upgrades
+
+Use Tools to jump to productivity settings. Arrow Left/Right, Home and End switch calculation tabs; Escape closes the tools panel when focus is inside it. Export preferences as JSON and restore them using the file picker. Backups contain display preferences, saved presets, note templates and rate preferences, not history or order drafts. Active calculations are not replaced on restore; tax rate changes are skipped when calculations are active.
+
+CI checks the current package version against the visible notifier and service-worker cache version. The browser suite includes Chromium, Firefox and WebKit, offline reloads, keyboard and backup checks. Lighthouse and axe accessibility reports are uploaded as CI artifacts; automated results are not a substitute for manual accessibility conformance testing.
