@@ -10,6 +10,9 @@ try{
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:4173/');
   await page.locator('#v31OpenTools').click();
   await page.locator('#w33History summary').click();
+  await page.locator('#v4Orders summary').click();
+  await page.locator('#v4Dashboard summary').click();
+  await page.locator('details:has(#v4Backup) > summary').click();
   await page.locator('.w32-shortcuts summary').click();
   for(const theme of ['light','dark']){
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#themeBtn').click();
