@@ -2199,15 +2199,16 @@ try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(d
 const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const w32Say=t=>{w32('w32Status').textContent=t;};
 const w32Undo=[],w32Redo=[];
-const w32Snapshot=()=>({mode:currentMode,rows:batchRowsData(),single:readSingleDraftValues()});
+const w32Snapshot=()=>({rows:batchRowsData()});
 function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
-function w32Restore(state){restoreSingleDraft(state.single,{persist:true});renderBatchRows(state.rows);setMode(state.mode);v3.mode=state.mode;v3Save();w32Render();}
+function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
 function w32Travel(from,to){if(!from.length)return;to.push(w32Snapshot());w32Restore(from.pop());}
+function w32BatchReady(){return areBatchCustomerNotesReady(batchResults) && batchRowsData().filter(r=>r.backer.trim()||r.discount.trim()||r.name.trim()).length===batchResults.length;}
 function w32Ready(item){return item&&getBatchCustomerNoteBlockers([item]).length===0;}
 function w32Render(){
  const stats=dailySummary(w32Records,w32Day());
  w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
- const ready=currentMode==='single'?isSingleCustomerNoteReady():areBatchCustomerNotesReady(batchResults);
+ const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
  w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
  w32('w32Complete').disabled=!ready;
  w32('w32Undo').disabled=!w32Undo.length;w32('w32Redo').disabled=!w32Redo.length;
@@ -2250,7 +2251,7 @@ batchRows.addEventListener('dragover',e=>{if(w32Drag!==null&&e.target.closest('.
 batchRows.addEventListener('dragend',()=>{w32Drag=null;});
 batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');if(w32Drag===null||!row)return;e.preventDefault();const rows=batchRowsData(),from=rows.findIndex(x=>x.id===w32Drag),to=rows.findIndex(x=>x.id===Number(row.dataset.id));w32Drag=null;if(from!==to&&from>=0&&to>=0)w32Change(()=>renderBatchRows(moveRow(rows,from,to)));});
 w32('w32Complete').addEventListener('click',()=>{
- const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(areBatchCustomerNotesReady(batchResults)?batchResults.map(x=>x.adjustment.totalCents):[]);
+ const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
  if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
  if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
  const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
