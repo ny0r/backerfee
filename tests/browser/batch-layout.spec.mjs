@@ -39,12 +39,12 @@ try {
     origin: new URL(baseUrl).origin
   }).catch(() => {});
   const page = await context.newPage();
-  const isProduction = new URL(baseUrl).hostname === 'backerfee.vercel.app';
+  const isProduction = ['backerfee.vercel.app','ny0r.github.io'].includes(new URL(baseUrl).hostname);
   const fontResponses = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith('/fonts/')) {
+    if (url.pathname.includes('/fonts/')) {
       fontResponses.push({ url: response.url(), status: response.status() });
     }
   });
@@ -533,6 +533,7 @@ try {
     localStorage.removeItem('backerfee-batch-draft-v1');
     localStorage.removeItem('backerfee-settings-v3');
     localStorage.removeItem('backerfee:draft');
+    localStorage.removeItem('backerfee-v3-tools');
   });
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForFunction(() => document.querySelectorAll('#batchRows .batch-row').length === 2, null, { timeout: 15000 });
@@ -1616,7 +1617,7 @@ try {
     return { totalColor: getComputedStyle(total).color, unconfirmed: total.classList.contains('is-unconfirmed') };
   });
   assert.equal(darkConfirmedStyles.unconfirmed, false, 'Confirmed dark Batch total should clear the unconfirmed state');
-  assert.equal(darkConfirmedStyles.totalColor, 'rgb(242, 242, 244)', 'Confirmed dark Batch total should be neutral white, not pink');
+  assert.equal(darkConfirmedStyles.totalColor, 'rgb(244, 244, 245)', 'Confirmed dark Batch total should be neutral white, not pink');
   await page.screenshot({ path: screenshotName('batch-dark-confirmed-total'), fullPage: true, animations: 'disabled' });
 
   // Toggle back to light mode and verify the existing light palette remains intact in both tabs.

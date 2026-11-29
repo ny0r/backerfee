@@ -97,3 +97,12 @@ test('rejects invalid adjustment totals and tax rates', () => {
   assert.throws(() => calculateAdjustment(19.24, -0.01), RangeError);
   assert.throws(() => calculateAdjustment(19.24, 100.01), RangeError);
 });
+
+test('half-cent discounts round up using integer arithmetic', () => {
+  assert.equal(calculateFee(0.15, 10).discountAmount, 0.02);
+  assert.equal(calculateFee(0.15, 10).discountedPrice, 0.13);
+  assert.equal(calculateFee(0.05, 10).discountAmount, 0.01);
+});
+test('rejects amounts beyond safe integer-cent range', () => {
+  assert.throws(() => calculateFee(1e16, 10), RangeError);
+});

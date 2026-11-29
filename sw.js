@@ -1,7 +1,8 @@
 /* Offline support. Network-first so a new deploy is always picked up (and the
  * in-app update notifier keeps working); the cache is only a fallback. */
 const BASE = self.registration.scope;
-const CACHE = 'backerfee-v2-' + new URL(BASE).pathname;
+const PREFIX = 'backerfee:' + new URL(BASE).pathname + ':';
+const CACHE = PREFIX + 'v3';
 const SHELL = [
   './', './index.html', './style.css', './script.js', './calculator-utils.js',
   './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
@@ -18,7 +19,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -35,6 +36,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match(new URL('./index.html', BASE).href)))
+      .catch(() => caches.open(CACHE).then(async (cache) => (await cache.match(request, { ignoreSearch: true })) || (request.mode === 'navigate' ? (await cache.match(new URL('./index.html', BASE).href)) || Response.error() : Response.error())))
   );
 });

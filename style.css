@@ -2454,3 +2454,34 @@ input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* V3: quieter surfaces, persistent compact density and responsive tools. */
+html[data-theme="dark"] {
+ --ink:#f4f4f5; --muted:#b4b4bd; --paper:#18181b; --paper-2:#222226;
+ --line:#3b3b43; --accent:#b9a0ef; --accent-dark:#d4c1ff; --soft:#292630;
+ --page-bg:#111114; --shadow:0 8px 24px #0003; --focus-ring:#b9a0ef;
+ color-scheme:dark;
+}
+html[data-theme="dark"] body::before { display:none; }
+html[data-theme="dark"] .highlighted { background:var(--soft); border-color:var(--line); }
+html[data-theme="dark"] .calculator-card, html[data-theme="dark"] .history-card { backdrop-filter:none; border-radius:16px; }
+.v3-tools { width:100%; min-width:0; margin:16px 0; padding:16px; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:16px; }
+.v3-tools summary { cursor:pointer; font-weight:600; padding:8px; }
+.v3-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; margin-top:12px; }
+.v3-grid section { display:flex; flex-direction:column; gap:8px; padding:14px; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--paper-2); }
+.v3-grid label,.v3-grid p,#v3Status { font-size:12px; line-height:1.6; }
+.v3-grid input:not([type=checkbox]),.v3-grid textarea,.v3-grid select { width:100%; min-width:0; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font:inherit; font-size:14px; padding:10px; }
+.v3-grid textarea { resize:vertical; }
+.v3-grid button { min-height:44px; white-space:normal; }
+.v3-tools :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.v3-compact .page-shell { padding-top:12px; }
+.v3-compact .calculator-card,.v3-compact .history-card { padding:16px; }
+.v3-compact .card-header { margin-bottom:12px; }
+.v3-compact .input-wrap input { height:42px; }
+.v3-compact .note-panel { padding:12px; }
+.v3-hide-mascot #mascot { display:none!important; }
+@media(max-width:600px) { .v3-tools { padding:10px; } .v3-grid { grid-template-columns:1fr; } .v3-grid input:not([type=checkbox]),.v3-grid textarea,.v3-grid select { font-size:16px; } }
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+
+#v3MascotPreview { width:56px;height:56px;background:url('mascots/afro-directions.webp') 50% 50% / 300% 300%; align-self:center; }
+#v3MascotPreview[hidden] { display:none; }
