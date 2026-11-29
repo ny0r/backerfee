@@ -193,7 +193,7 @@ try {
 
   await restoredDraftRows.nth(0).locator('.batch-adj-minted-total').fill('54.48');
   assert.equal(await restoredDraftRows.nth(0).locator('.batch-adj-total-check').innerText(),
-    'Mismatch: app $54.47, Minted $54.48, difference $0.01',
+    'Mismatch: app $54.47, Minted $54.48, difference $0.01. Recheck amount, shipping and actual tax.',
     'Batch should show the app total, Minted total, and cent difference when they mismatch');
   await restoredDraftRows.nth(0).locator('.batch-adj-minted-total').fill('');
 
@@ -1308,7 +1308,7 @@ try {
     'Single should report when calculated total matches Minted');
   await page.locator('#adjMintedTotal').fill('54.48');
   assert.equal(await page.locator('#adjMintedTotalCheck').innerText(),
-    'Mismatch: app $54.47, Minted $54.48, difference $0.01',
+    'Mismatch: app $54.47, Minted $54.48, difference $0.01. Recheck amount, shipping and actual tax.',
     'Single should report the app total, Minted total, and cent difference');
   await page.locator('#adjMintedTotal').fill('');
   assert.equal((await page.locator('#adjStatus').innerText()), 'Using tax from Minted.',

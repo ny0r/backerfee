@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 const pkg=JSON.parse(await readFile('package.json','utf8'));
 if(!/^\d+\.\d+\.\d+$/.test(pkg.version))throw new Error('Invalid release version');
-const files=['index.html','style.css','script.js','calculator-utils.js','productivity-utils.js','workflow-utils.js','ui-enhancements.js','update-notifier.js','value-hints.js','pwa.js','sw.js','manifest.webmanifest'];
+const files=['index.html','style.css','script.js','calculator-utils.js','productivity-utils.js','workflow-utils.js','intelligence-utils.js','ui-enhancements.js','update-notifier.js','value-hints.js','pwa.js','sw.js','manifest.webmanifest'];
 const source=new Map();
 for(const file of files)source.set(file,await readFile(file,'utf8'));
 const hash=createHash('sha256');

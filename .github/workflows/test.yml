@@ -67,6 +67,7 @@ jobs:
           node tests/browser/v31.spec.mjs
           node tests/browser/v32.spec.mjs
           node tests/browser/v33.spec.mjs
+          node tests/browser/v4.spec.mjs
 
       - name: Accessibility and Lighthouse reports
         env:
@@ -88,7 +89,7 @@ jobs:
           status=000
           for i in $(seq 1 36); do
             status=$(curl --location --silent --show-error --max-time 15 -o /tmp/backerfee-production.html -w '%{http_code}' "$PRODUCTION_URL" 2>/dev/null || true)
-            if [[ "$status" == "200" ]] && grep -q 'id="w33History"' /tmp/backerfee-production.html; then
+            if [[ "$status" == "200" ]] && grep -q 'id="v4Orders"' /tmp/backerfee-production.html; then
               ready=1
               break
             fi
@@ -118,6 +119,7 @@ jobs:
           node tests/browser/v31.spec.mjs
           node tests/browser/v32.spec.mjs
           node tests/browser/v33.spec.mjs
+          node tests/browser/v4.spec.mjs
 
       
       - name: Upload browser screenshots

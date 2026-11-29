@@ -1,3 +1,4 @@
+import {parseFinancialLine,normalizeOrderReference,summarizeActivity,mismatchAdvice} from './intelligence-utils.js';
 import { parseOrderLine, freshBatchCopy, bulkDiscount, moveRow, dailySummary } from './workflow-utils.js';
 import { normalizePreferences, readBackup } from './productivity-utils.js';
 import { buildCustomerNote, calculateAdjustment, calculateFee, formatMoney } from './calculator-utils.js';
@@ -533,7 +534,7 @@ function updateMintedTotalComparison(input, status, totalCents) {
   }
   status.textContent = 'Mismatch: app ' + money(totalCents / 100) +
     ', Minted ' + money(mintedCents / 100) +
-    ', difference ' + money(Math.abs(totalCents - mintedCents) / 100);
+    ', difference ' + money(Math.abs(mismatchAdvice(totalCents,mintedCents).differenceCents) / 100) + '. Recheck amount, shipping and actual tax.';
   status.classList.add('is-warning');
 }
 
@@ -1451,12 +1452,12 @@ function getBatchCustomerNoteBlockers(results) {
 }
 
 function areBatchCustomerNotesReady(results) {
-  return results.length > 0 && getBatchCustomerNoteBlockers(results).length === 0;
+  return results.length > 0 && getBatchCustomerNoteBlockers(results).length === 0 && batchRowsData().filter(r=>r.backer.trim()||r.discount.trim()||r.name.trim()).length===results.length;
 }
 
 function updateBatchNoteCopyState(results) {
   const blockers = getBatchCustomerNoteBlockers(results);
-  const ready = results.length > 0 && blockers.length === 0;
+  const ready = areBatchCustomerNotesReady(results);
   copyAllNotesBtn.disabled = !ready;
   batchNoteGuard.hidden = !results.length || ready;
   batchNoteGuard.textContent = ready ? '' :
@@ -2075,26 +2076,36 @@ function v3History() {
 }
 function v3Apply(el,value) { el.value = value; el.dispatchEvent(new Event('input',{bubbles:true})); }
 
+function v4ShowImport(rows){
+ const hints=rows.map((row,i)=>[row.tax!==undefined?'Tax $'+row.tax:null,row.mintedTotal!==undefined?'Total $'+row.mintedTotal:null].filter(Boolean).join(' · ')).map((hint,i)=>hint?'Row '+(i+1)+': '+hint:'').filter(Boolean);
+ v3El('v4ImportHint').textContent=hints.length?'Unverified pasted values — check in Minted and enter manually: '+hints.join(' | '):'';
+}
+function v4ApplySingle(row){
+ adjMintedTotal.value='';v3Apply(backerInput,row.backer);v3Apply(discountInput,row.discount);
+ v3Apply(adjShipInput,row.ship??'');
+ v4ShowImport([row]);saveSingleDraft();
+}
 v3El('v3Import').addEventListener('click',()=>{
   const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
-  const rows = lines.map(parseOrderLine);
+  const rows = lines.map(parseFinancialLine);
   if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
   if (currentMode==='single' && rows.length===1) {
-    adjMintedTotal.value = ''; v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
+    v4ApplySingle(rows[0]);
   } else {
     const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
     if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
     setMode('batch');
-    renderBatchRows([...existing,...rows.map(row=>({...createEmptyBatchRow(),...row}))]);
+    renderBatchRows([...existing,...rows.map(({tax,mintedTotal,ship,...row})=>({...createEmptyBatchRow(),...row,ship:ship??''}))]);
     calculateBatch();
   }
   v3.mode=currentMode; v3Save();
   v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
+  v4ShowImport(rows);
 });
 backerInput.addEventListener('paste',event=>{
-  const row=parseOrderLine(event.clipboardData?.getData('text')||'');
+  const row=parseFinancialLine(event.clipboardData?.getData('text')||'');
   if (!row || row.name) return;
-  event.preventDefault(); adjMintedTotal.value = ''; v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
+  event.preventDefault(); v4ApplySingle(row);
 });
 v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
 v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
@@ -2209,6 +2220,12 @@ try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(d
 const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const w32Say=t=>{w32('w32Status').textContent=t;};
 const w32Undo=[],w32Redo=[];
+const v4OrderKey='backerfee-orders-v1';
+let v4Orders=[];try{const saved=JSON.parse(localStorage.getItem(v4OrderKey)||'[]');if(Array.isArray(saved))v4Orders=saved.filter(o=>o&&normalizeOrderReference(o.ref)===o.ref&&['pending','confirmed','completed'].includes(o.status)).slice(0,5000);}catch{}
+function v4NextOrders(ref,status){const next=[...v4Orders.filter(o=>o.ref!==ref),{ref,status,at:new Date().toISOString()}];if(next.length>5000)throw new Error('Order limit');return next;}
+function v4SaveOrder(ref,status){const next=v4NextOrders(ref,status);localStorage.setItem(v4OrderKey,JSON.stringify(next));v4Orders=next;}
+function v4WriteLocal(changes){const previous=new Map([...changes.keys()].map(key=>[key,localStorage.getItem(key)]));try{for(const [key,value] of changes)localStorage.setItem(key,value);}catch(err){for(const [key,value] of previous){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}throw err;}}
+
 const w33SingleUndo=[],w33SingleRedo=[];
 let w33LastSingle=readSingleDraftValues();
 let w33Restoring=false;
@@ -2218,7 +2235,7 @@ function w33Travel(from,to){if(!from.length)return;to.push(readSingleDraftValues
 // Completion is locked to the exact draft until the operator explicitly starts another order.
 let w33Recorded='';try{w33Recorded=localStorage.getItem('backerfee-last-completion-v1')||'';}catch{}
 function w33Signature(){const normal=v=>Number(String(v??'').replaceAll(',',''))||0;return JSON.stringify(currentMode==='single'?['single',normal(backerInput.value),normal(discountInput.value),currentAdjustment?.amountCents,currentAdjustment?.taxCents,currentAdjustment?.shipCents,adjUseTaxInput.checked]:['batch',...batchResults.map(x=>JSON.stringify([x.data.backerPrice??x.data.originalPrice??batchRowsData().find(r=>r.id===x.rowId)?.backer,x.data.discount??batchRowsData().find(r=>r.id===x.rowId)?.discount,x.adjustment?.amountCents,x.adjustment?.taxCents,x.adjustment?.shipCents,x.includesLocalTaxes])).sort()]);}
-function w33AlreadyRecorded(){return w33Recorded!==''&&w33Recorded===w33Signature();}
+function w33AlreadyRecorded(){const raw=w32('v4Ref').value.trim();if(raw){const ref=normalizeOrderReference(raw);return !!ref&&v4Orders.some(o=>o.ref===ref&&o.status==='completed');}return w33Recorded!==''&&w33Recorded===w33Signature();}
 const w32Snapshot=()=>({rows:batchRowsData()});
 function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
 function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
@@ -2230,8 +2247,9 @@ function w32Render(){
  w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
  const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
  w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
- w32('w32Complete').disabled=!ready||w33AlreadyRecorded();
- w32('w33NewOrder').hidden=!w33AlreadyRecorded();
+ w32('w32Complete').disabled=!ready||w33AlreadyRecorded()||!!w32('v4Ref').value.trim()&&!normalizeOrderReference(w32('v4Ref').value);
+ v4RenderOrders();
+ w32('w33NewOrder').hidden=!!w32('v4Ref').value.trim()||!w33AlreadyRecorded();
  w32('w32Undo').textContent=currentMode==='single'?'Undo single edit':'Undo batch edit';w32('w32Redo').textContent=currentMode==='single'?'Redo single edit':'Redo batch edit';
  w32('w32Undo').disabled=!(currentMode==='single'?w33SingleUndo:w32Undo).length;w32('w32Redo').disabled=!(currentMode==='single'?w33SingleRedo:w32Redo).length;
  w32('w32BatchActions').hidden=currentMode!=='batch';
@@ -2277,10 +2295,13 @@ batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');i
 w32('w32Complete').addEventListener('click',()=>{
  const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
  if(w33AlreadyRecorded())return w32Say('Already recorded. Start another order only for a separate order.');
+ const rawRef=w32('v4Ref').value.trim(),ref=normalizeOrderReference(rawRef);
+ if(rawRef&&!ref)return w32Say('Use a valid order reference.');
+ if(ref&&!v4Orders.some(o=>o.ref===ref)&&v4Orders.length>=5000)return w32Say('Order reference limit reached.');
  if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
  if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
  const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
- try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();}catch{w32Say('Unable to save activity.');}
+ try{const orders=ref?v4NextOrders(ref,'completed'):v4Orders,signature=w33Signature();const changes=new Map([[w32Key,JSON.stringify(next)],['backerfee-last-completion-v1',signature]]);if(ref)changes.set(v4OrderKey,JSON.stringify(orders));v4WriteLocal(changes);v4Orders=orders;w32Records=next;w33Recorded=signature;w32Say('Completion recorded locally.');w33RenderHistory();v4Dashboard();}catch{w32Say('Unable to save activity.');}
  w32Render();
 });
 w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
@@ -2352,3 +2373,81 @@ w32('w33KeysImport').addEventListener('change',async e=>{
  }catch{w32Say('Invalid shortcut backup. No shortcuts changed.');}
 });
 w33RenderHistory();
+
+function v4RenderOrders(){
+ const raw=w32('v4Ref').value.trim(),ref=normalizeOrderReference(raw),saved=v4Orders.find(o=>o.ref===ref);
+ const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
+ w32('v4OrderStatus').textContent=raw&&!ref?'Use letters, digits, hyphens or underscores.':saved?.status==='completed'?'This reference is already completed. Use a different reference for another order.':ready?'Current calculation confirmed.': 'Current calculation pending confirmation.';
+ w32('v4SavePending').disabled=!ref||saved?.status==='completed';
+ if(!w32('v4Orders').open)return;
+ const query=w32('v4OrderSearch').value.toUpperCase(),list=w32('v4OrderList');list.replaceChildren();
+ for(const order of v4Orders.filter(o=>o.ref.includes(query)).slice(-100).reverse()){
+  const li=document.createElement('li');li.textContent=order.ref+' · '+order.status;list.append(li);
+ }
+}
+w32('v4OrderSearch').addEventListener('input',v4RenderOrders);
+w32('v4Orders').addEventListener('toggle',v4RenderOrders);
+w32('v4SavePending').addEventListener('click',()=>{
+ const ref=normalizeOrderReference(w32('v4Ref').value);if(!ref||v4Orders.some(o=>o.ref===ref&&o.status==='completed'))return;
+ try{v4SaveOrder(ref,(currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady())?'confirmed':'pending');v4RenderOrders();}catch{w32Say('Unable to save order reference.');}
+});
+function v4Preview(){
+ const body=v3El('v3TemplateBody').value;
+ const valid=currentMode==='single'&&isSingleCustomerNoteReady();
+ const statement=adjUseTaxInput.checked?'This fee includes your '+(calculated?.discount??'[discount]')+'% discount and any local taxes.':'This fee reflects your '+(calculated?.discount??'[discount]')+'% discount; local taxes are excluded.';
+ w32('v4NotePreview').value=body.replaceAll('{fee}',valid?money(noteFee(calculated)):'[confirmed fee]').replaceAll('{discount}',String(calculated?.discount??'[discount]')).replaceAll('{taxStatement}',statement);
+ const warnings=[];if(!body.includes('{fee}')||!body.includes('{taxStatement}'))warnings.push('Include {fee} and {taxStatement}.');if(/ {2,}/.test(body))warnings.push('Check repeated spaces.');if(/\b(\w+)\s+\1\b/i.test(body))warnings.push('Check repeated words.');
+ w32('v4NoteLint').textContent=warnings.join(' ')||'Review wording before applying.';
+}
+document.addEventListener('input',v4Preview);document.addEventListener('click',v4Preview);
+let v4Goal=0;try{v4Goal=Math.min(10000,Math.max(0,Math.floor(Number(localStorage.getItem('backerfee-goal-v1'))||0)));}catch{}
+w32('v4Goal').value=String(v4Goal);
+function v4Dashboard(){
+ if(!w32('v4Dashboard').open)return;
+ const today=w33Date(w32Day()),date=new Date(today+'T00:00:00Z'),period=w32('v4Period').value;
+ if(period==='week')date.setUTCDate(date.getUTCDate()-6);if(period==='month')date.setUTCDate(1);
+ const from=date.toISOString().slice(0,10),records=w32Records.map(r=>({...r,day:w33Date(r.day)})),stats=summarizeActivity(records,from,today),day=summarizeActivity(records,today,today);
+ w32('v4Stats').textContent=stats.count+' calculations · '+money(stats.cents/100)+' total · '+money(stats.averageCents/100)+' average';
+ w32('v4GoalStatus').textContent=v4Goal?day.count+' / '+v4Goal+' daily goal':'No daily goal set.';
+ const list=w32('v4Trend');list.replaceChildren();for(let d=new Date(date);d.toISOString().slice(0,10)<=today;d.setUTCDate(d.getUTCDate()+1)){const key=d.toISOString().slice(0,10),stat=summarizeActivity(records,key,key),li=document.createElement('li');li.textContent=key+' · '+stat.count+' · '+money(stat.cents/100);list.append(li);}
+}
+w32('v4Dashboard').addEventListener('toggle',v4Dashboard);w32('v4Period').addEventListener('change',v4Dashboard);
+w32('v4Goal').addEventListener('change',()=>{const n=Number(w32('v4Goal').value);if(!Number.isInteger(n)||n<0||n>10000)return;try{localStorage.setItem('backerfee-goal-v1',String(n));v4Goal=n;v4Dashboard();}catch{w32Say('Unable to save goal.');}});
+v4Preview();v4Dashboard();
+
+/* Recovery snapshot: whitelist only application-owned data; never restore confirmation flags. */
+const v4BackupKeys=[STORAGE_KEYS.settings,STORAGE_KEYS.singleDraft,STORAGE_KEYS.batchDraft,v3Key,w32Key,'backerfee-shortcuts-v1','backerfee-last-completion-v1',v4OrderKey,'backerfee-goal-v1'];
+w32('v4Backup').addEventListener('click',()=>{
+ try{saveSingleDraft();saveBatchDraft();const data=Object.fromEntries(v4BackupKeys.map(key=>[key,localStorage.getItem(key)]));w33Download('backerfee-local-backup.json',JSON.stringify({format:'backerfee-local',version:1,data},null,2),'application/json');}catch{w32Say('Unable to export local backup.');}
+});
+w32('v4Restore').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>4000000)throw new Error('Backup too large');
+  const backup=JSON.parse(await file.text());
+  if(backup?.format!=='backerfee-local'||backup.version!==1||!backup.data||Array.isArray(backup.data))throw new Error('Invalid backup');
+  // Recover preferences, history and drafts through bounded, typed validation.
+  const data=backup.data,parse=key=>data[key]==null?null:JSON.parse(data[key]);
+  const changes=new Map();
+  const text=v=>typeof v==='string'?v.slice(0,64):'';
+  const settings=parse(STORAGE_KEYS.settings);
+  if(settings){if(typeof settings!=='object'||Array.isArray(settings))throw new Error('Invalid settings');const clean={};for(const k of ['backer','discount','shippingAdjustment','taxRate','customDiscount'])clean[k]=text(settings[k]);if(['light','dark'].includes(settings.theme))clean.theme=settings.theme;changes.set(STORAGE_KEYS.settings,JSON.stringify(clean));}
+  const savedLock=data['backerfee-last-completion-v1'];if(typeof savedLock==='string'&&savedLock.length<=100000&&!w33Recorded)changes.set('backerfee-last-completion-v1',savedLock);
+  const draft=parse(STORAGE_KEYS.singleDraft);
+  if(draft){if(typeof draft!=='object'||Array.isArray(draft))throw new Error('Invalid draft');const clean={};for(const k of ['backer','discount','adjAmount','adjShip','taxRate'])clean[k]=text(draft[k]);Object.assign(clean,{adjUseTax:draft.adjUseTax!==false,adjTax:'',adjMintedTotal:'',adjTaxEdited:false});changes.set(STORAGE_KEYS.singleDraft,JSON.stringify(clean));}
+  const rows=parse(STORAGE_KEYS.batchDraft);
+  if(rows){if(!Array.isArray(rows)||rows.length>100)throw new Error('Invalid batch');changes.set(STORAGE_KEYS.batchDraft,JSON.stringify(rows.map((r,i)=>({id:i+1,name:text(r.name),backer:text(r.backer),discount:text(r.discount),amount:text(r.amount),ship:text(r.ship),tax:'',mintedTotal:'',taxEdited:false,useTax:r.useTax!==false,amountEdited:r.amountEdited===true}))));}
+  const prefs=parse(v3Key);
+  if(prefs){const clean=normalizePreferences(prefs);clean.history=[];if(Array.isArray(prefs.history))clean.history=prefs.history.slice(0,100).filter(x=>x&&typeof x.at==='string'&&x.draft&&typeof x.draft==='object').map(x=>({at:x.at,draft:{backer:text(x.draft.backer),discount:text(x.draft.discount),adjAmount:text(x.draft.adjAmount),adjShip:text(x.draft.adjShip),adjUseTax:x.draft.adjUseTax!==false,adjTax:'',adjMintedTotal:'',adjTaxEdited:false}}));changes.set(v3Key,JSON.stringify(clean));}
+  const activity=parse(w32Key);
+  if(activity){if(!Array.isArray(activity)||activity.length>2000||activity.some(r=>!r||!w33Date(r.day)||!Number.isSafeInteger(r.cents)||r.cents<0||r.cents>300000000000||!Number.isFinite(Date.parse(r.at))))throw new Error('Invalid activity');changes.set(w32Key,JSON.stringify(activity.map(({day,at,cents})=>({day,at,cents}))));}
+  const orders=parse(v4OrderKey);
+  if(orders){if(!Array.isArray(orders)||orders.length>5000||orders.some(o=>!o||!o.ref||normalizeOrderReference(o.ref)!==o.ref||!['pending','confirmed','completed'].includes(o.status)))throw new Error('Invalid orders');const merged=new Map(v4Orders.map(o=>[o.ref,o]));for(const o of orders){if(merged.get(o.ref)?.status!=='completed')merged.set(o.ref,{ref:o.ref,status:o.status==='confirmed'?'pending':o.status,at:text(o.at)});}if(merged.size>5000)throw new Error('Order limit');changes.set(v4OrderKey,JSON.stringify([...merged.values()]));}
+  const keys=parse('backerfee-shortcuts-v1');if(keys){if(!w32ValidKeys(keys))throw new Error('Invalid shortcuts');changes.set('backerfee-shortcuts-v1',JSON.stringify(Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,keys[a]]))));}
+  const goal=Number(data['backerfee-goal-v1']);if(Number.isInteger(goal)&&goal>=0&&goal<=10000)changes.set('backerfee-goal-v1',String(goal));
+  if(!changes.size)throw new Error('Empty backup');
+  if(!window.confirm('Restore saved local drafts, preferences and activity? Draft tax and total confirmations will be cleared. Existing completed references will be preserved.'))return;
+  v4WriteLocal(changes);
+  location.reload();
+ }catch{w32Say('Unable to restore backup. Check file validity and available local storage.');}
+});
