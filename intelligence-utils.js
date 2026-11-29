@@ -17,6 +17,7 @@ export function parseFinancialLine(text){
    remaining=remaining.replace(matches[0][0],' ');
   }
  }
+ if(/\b(?:tax|shipping|ship|total)\s*[:=]/i.test(remaining))return null;
  const base=parseOrderLine(remaining.trim().replace(/[,;|]+$/,'').trim());
  if(!base)return null;
  return {...base,...extras};
