@@ -5,7 +5,7 @@ const PREFIX = 'backerfee:' + new URL(BASE).pathname + ':';
 const CACHE = PREFIX + 'v3.3.0';
 const SHELL = [
   './', './index.html', './style.css', './script.js', './calculator-utils.js',
-  './productivity-utils.js', './workflow-utils.js', './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
+  './productivity-utils.js', './workflow-utils.js', './intelligence-utils.js', './ui-enhancements.js', './value-hints.js', './update-notifier.js', './pwa.js',
   './fonts/fonts.css', './fonts/poppins-400.woff', './fonts/poppins-500.woff',
   './fonts/poppins-600.woff', './fonts/poppins-700.woff',
   './mascots/afro-directions.webp', './mascots/afro-reactions.webp',
