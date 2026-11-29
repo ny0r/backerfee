@@ -30,6 +30,7 @@ try{
  await page.locator('#v4Ref').fill('test-001');
  assert.ok(await page.locator('#w32Complete').isDisabled());
  await page.locator('#v4Dashboard summary').click();
+ await page.waitForFunction(()=>document.getElementById('v4Stats').textContent.includes('1 calculations'));
  assert.match(await page.locator('#v4Stats').textContent(),/1 calculations/);
  await page.locator('#v4Goal').fill('3');
  await page.locator('#v4Goal').dispatchEvent('change');
