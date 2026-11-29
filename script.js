@@ -1383,8 +1383,8 @@ function calculateBatch() {
       ? results.length + ' row' + (results.length === 1 ? '' : 's') + ' calculated.'
       : 'Enter details in at least one row.');
 
-  saveBatchDraft();
   document.dispatchEvent(new Event('backerfee:updated'));
+  saveBatchDraft();
   return results;
 }
 
