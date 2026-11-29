@@ -9,9 +9,9 @@
  */
 (() => {
   // Bump these when you ship a change people should hear about.
-  const APP_VERSION = '3.2.0';
+  const APP_VERSION = '3.3.0';
   const APP_UPDATED = 'Nov 29, 2026';
-  const WHATS_NEW = 'Guided workflow, batch editing and local completion statistics.';
+  const WHATS_NEW = 'Stronger financial confirmation, single undo and redo, filtered activity export and shortcut backups.';
   const SEEN_KEY = 'backerfee-seen-version';
 
   const FILES = [

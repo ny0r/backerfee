@@ -5,5 +5,5 @@
   "scripts": {
     "test": "node --test tests/*.test.js && node --check script.js && node --check ui-enhancements.js && node --check productivity-utils.js && node --check sw.js && node --check workflow-utils.js"
   },
-  "version": "3.2.0"
+  "version": "3.3.0"
 }

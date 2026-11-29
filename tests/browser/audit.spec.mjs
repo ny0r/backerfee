@@ -9,6 +9,8 @@ try{
   const page=await context.newPage();
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:4173/');
   await page.locator('#v31OpenTools').click();
+  await page.locator('#w33History summary').click();
+  await page.locator('.w32-shortcuts summary').click();
   for(const theme of ['light','dark']){
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#themeBtn').click();
    for(const mode of ['Single','Batch']){
