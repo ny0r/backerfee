@@ -554,7 +554,7 @@ try {
     );
     assert.ok(fontResponses.some((item) => item.url.endsWith('/fonts/fonts.css') && item.status === 200),
       'Self-hosted font stylesheet should load successfully');
-    assert.ok(fontResponses.some((item) => item.url.endsWith('.woff') && item.status === 200),
+    assert.ok(fontResponses.some((item) => item.url.endsWith('.woff2') && item.status === 200),
       'Self-hosted Poppins font file should load successfully');
     assert.ok(loadedPoppins.some((face) => face.status === 'loaded'),
       `Production Poppins font face should finish loading: ${JSON.stringify(loadedPoppins)}`);
