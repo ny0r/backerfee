@@ -2220,6 +2220,12 @@ try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(d
 const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const w32Say=t=>{w32('w32Status').textContent=t;};
 const w32Undo=[],w32Redo=[];
+const v4OrderKey='backerfee-orders-v1';
+let v4Orders=[];try{const saved=JSON.parse(localStorage.getItem(v4OrderKey)||'[]');if(Array.isArray(saved))v4Orders=saved.filter(o=>o&&normalizeOrderReference(o.ref)===o.ref&&['pending','confirmed','completed'].includes(o.status)).slice(0,5000);}catch{}
+function v4NextOrders(ref,status){const next=[...v4Orders.filter(o=>o.ref!==ref),{ref,status,at:new Date().toISOString()}];if(next.length>5000)throw new Error('Order limit');return next;}
+function v4SaveOrder(ref,status){const next=v4NextOrders(ref,status);localStorage.setItem(v4OrderKey,JSON.stringify(next));v4Orders=next;}
+function v4WriteLocal(changes){const previous=new Map([...changes.keys()].map(key=>[key,localStorage.getItem(key)]));try{for(const [key,value] of changes)localStorage.setItem(key,value);}catch(err){for(const [key,value] of previous){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}throw err;}}
+
 const w33SingleUndo=[],w33SingleRedo=[];
 let w33LastSingle=readSingleDraftValues();
 let w33Restoring=false;
@@ -2229,7 +2235,7 @@ function w33Travel(from,to){if(!from.length)return;to.push(readSingleDraftValues
 // Completion is locked to the exact draft until the operator explicitly starts another order.
 let w33Recorded='';try{w33Recorded=localStorage.getItem('backerfee-last-completion-v1')||'';}catch{}
 function w33Signature(){const normal=v=>Number(String(v??'').replaceAll(',',''))||0;return JSON.stringify(currentMode==='single'?['single',normal(backerInput.value),normal(discountInput.value),currentAdjustment?.amountCents,currentAdjustment?.taxCents,currentAdjustment?.shipCents,adjUseTaxInput.checked]:['batch',...batchResults.map(x=>JSON.stringify([x.data.backerPrice??x.data.originalPrice??batchRowsData().find(r=>r.id===x.rowId)?.backer,x.data.discount??batchRowsData().find(r=>r.id===x.rowId)?.discount,x.adjustment?.amountCents,x.adjustment?.taxCents,x.adjustment?.shipCents,x.includesLocalTaxes])).sort()]);}
-function w33AlreadyRecorded(){return w33Recorded!==''&&w33Recorded===w33Signature();}
+function w33AlreadyRecorded(){const raw=w32('v4Ref').value.trim();if(raw){const ref=normalizeOrderReference(raw);return !!ref&&v4Orders.some(o=>o.ref===ref&&o.status==='completed');}return w33Recorded!==''&&w33Recorded===w33Signature();}
 const w32Snapshot=()=>({rows:batchRowsData()});
 function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
 function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
@@ -2241,8 +2247,9 @@ function w32Render(){
  w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
  const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
  w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
- w32('w32Complete').disabled=!ready||w33AlreadyRecorded();
- w32('w33NewOrder').hidden=!w33AlreadyRecorded();
+ w32('w32Complete').disabled=!ready||w33AlreadyRecorded()||!!w32('v4Ref').value.trim()&&!normalizeOrderReference(w32('v4Ref').value);
+ v4RenderOrders();
+ w32('w33NewOrder').hidden=!!w32('v4Ref').value.trim()||!w33AlreadyRecorded();
  w32('w32Undo').textContent=currentMode==='single'?'Undo single edit':'Undo batch edit';w32('w32Redo').textContent=currentMode==='single'?'Redo single edit':'Redo batch edit';
  w32('w32Undo').disabled=!(currentMode==='single'?w33SingleUndo:w32Undo).length;w32('w32Redo').disabled=!(currentMode==='single'?w33SingleRedo:w32Redo).length;
  w32('w32BatchActions').hidden=currentMode!=='batch';
@@ -2288,10 +2295,13 @@ batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');i
 w32('w32Complete').addEventListener('click',()=>{
  const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
  if(w33AlreadyRecorded())return w32Say('Already recorded. Start another order only for a separate order.');
+ const rawRef=w32('v4Ref').value.trim(),ref=normalizeOrderReference(rawRef);
+ if(rawRef&&!ref)return w32Say('Use a valid order reference.');
+ if(ref&&!v4Orders.some(o=>o.ref===ref)&&v4Orders.length>=5000)return w32Say('Order reference limit reached.');
  if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
  if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
  const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
- try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();}catch{w32Say('Unable to save activity.');}
+ try{const orders=ref?v4NextOrders(ref,'completed'):v4Orders,signature=w33Signature();const changes=new Map([[w32Key,JSON.stringify(next)],['backerfee-last-completion-v1',signature]]);if(ref)changes.set(v4OrderKey,JSON.stringify(orders));v4WriteLocal(changes);v4Orders=orders;w32Records=next;w33Recorded=signature;w32Say('Completion recorded locally.');w33RenderHistory();v4Dashboard();}catch{w32Say('Unable to save activity.');}
  w32Render();
 });
 w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
@@ -2384,8 +2394,8 @@ w32('v4SavePending').addEventListener('click',()=>{
 function v4Preview(){
  const body=v3El('v3TemplateBody').value;
  const valid=currentMode==='single'&&isSingleCustomerNoteReady();
- const statement=adjUseTaxInput.checked?'This fee includes your '+(calculated?.discount??'[discount]')+'% discount and any local taxes.':'This fee reflects your '+(calculated?.discount??20)+'% discount; local taxes are excluded.';
- w32('v4NotePreview').value=body.replaceAll('{fee}',valid?money(noteFee(calculated)):'[confirmed fee]').replaceAll('{discount}',String(calculated?.discount??20)).replaceAll('{taxStatement}',statement);
+ const statement=adjUseTaxInput.checked?'This fee includes your '+(calculated?.discount??'[discount]')+'% discount and any local taxes.':'This fee reflects your '+(calculated?.discount??'[discount]')+'% discount; local taxes are excluded.';
+ w32('v4NotePreview').value=body.replaceAll('{fee}',valid?money(noteFee(calculated)):'[confirmed fee]').replaceAll('{discount}',String(calculated?.discount??'[discount]')).replaceAll('{taxStatement}',statement);
  const warnings=[];if(!body.includes('{fee}')||!body.includes('{taxStatement}'))warnings.push('Include {fee} and {taxStatement}.');if(/ {2,}/.test(body))warnings.push('Check repeated spaces.');if(/\b(\w+)\s+\1\b/i.test(body))warnings.push('Check repeated words.');
  w32('v4NoteLint').textContent=warnings.join(' ')||'Review wording before applying.';
 }
