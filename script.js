@@ -1,3 +1,4 @@
+import {parseFinancialLine} from './intelligence-utils.js';
 import { parseOrderLine, freshBatchCopy, bulkDiscount, moveRow, dailySummary } from './workflow-utils.js';
 import { normalizePreferences, readBackup } from './productivity-utils.js';
 import { buildCustomerNote, calculateAdjustment, calculateFee, formatMoney } from './calculator-utils.js';
@@ -2075,26 +2076,592 @@ function v3History() {
 }
 function v3Apply(el,value) { el.value = value; el.dispatchEvent(new Event('input',{bubbles:true})); }
 
-v3El('v3Import').addEventListener('click',()=>{
+function v4ShowImport(rows){
+ const hints=rows.map((row,i)=>[row.tax!==undefined?'Tax ('click',()=>{
   const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
-  const rows = lines.map(parseOrderLine);
+  const rows = lines.map(parseFinancialLine);
   if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
   if (currentMode==='single' && rows.length===1) {
-    adjMintedTotal.value = ''; v3Apply(backerInput,rows[0].backer); v3Apply(discountInput,rows[0].discount);
+    v4ApplySingle(rows[0]);
   } else {
     const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
     if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
     setMode('batch');
-    renderBatchRows([...existing,...rows.map(row=>({...createEmptyBatchRow(),...row}))]);
+    renderBatchRows([...existing,...rows.map(({tax,mintedTotal,ship,...row})=>({...createEmptyBatchRow(),...row,ship:ship??''}))]);
     calculateBatch();
   }
   v3.mode=currentMode; v3Save();
   v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
+  v4ShowImport(rows);
 });
 backerInput.addEventListener('paste',event=>{
-  const row=parseOrderLine(event.clipboardData?.getData('text')||'');
+  const row=parseFinancialLine(event.clipboardData?.getData('text')||'');
   if (!row || row.name) return;
-  event.preventDefault(); adjMintedTotal.value = ''; v3Apply(backerInput,row.backer); v3Apply(discountInput,row.discount);
+  event.preventDefault(); v4ApplySingle(row);
+});
+v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
+v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
+v3El('v3SavePreset').addEventListener('click',()=>{
+  const raw=discountInput.value.trim(), n=Number(raw);
+  if (!raw || !DECIMAL_PATTERN.test(raw) || n<0 || n>100) return v3Say('Enter a valid single-mode discount first.');
+  if (!v3.presets.includes(n) && v3.presets.length<30) v3.presets.push(n);
+  v3Save();v3Render();v3Say('Discount saved.');
+});
+v3El('v3Presets').addEventListener('change',e=>{
+  if (e.target.value!=='') {setMode('single');v3.mode='single';v3Save();v3Apply(discountInput,String(v3.presets[Number(e.target.value)]));}
+});
+v3El('v3DeletePreset').addEventListener('click',()=>{
+  const i=v3El('v3Presets').value;if(i==='')return;v3.presets.splice(Number(i),1);v3Save();v3Render();
+});
+v3El('v3SaveTemplate').addEventListener('click',()=>{
+  const name=v3El('v3TemplateName').value.trim(), body=v3El('v3TemplateBody').value.trim();
+  if (!name || !body.includes('{fee}') || !body.includes('{taxStatement}')) return v3Say('Template requires a name, {fee}, and {taxStatement}.');
+  const index=v3.templates.findIndex(x=>x.name===name);
+  if(index>=0)v3.templates[index]={name,body};else if(v3.templates.length<30)v3.templates.push({name,body});
+  v3Save();v3Render();v3Say('Template saved.');
+});
+v3El('v3Templates').addEventListener('change',e=>{
+  const t=v3.templates[Number(e.target.value)];if(e.target.value===''||!t)return;
+  v3El('v3TemplateName').value=t.name;v3El('v3TemplateBody').value=t.body;
+});
+v3El('v3ApplyTemplate').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total first.');
+  const body=v3El('v3TemplateBody').value;
+  if(!body.includes('{fee}')||!body.includes('{taxStatement}'))return v3Say('Template must contain fee and tax statement.');
+  const statement=adjUseTaxInput.checked?'This fee includes your '+calculated.discount+'% discount and any local taxes.':'This fee reflects your '+calculated.discount+'% discount; local taxes are excluded.';
+  v3Apply(noteText,body.replaceAll('{fee}',money(noteFee(calculated))).replaceAll('{discount}',String(calculated.discount)).replaceAll('{taxStatement}',statement));
+  v3Say('Template applied. Review before copying.');
+});
+v3El('v3DeleteTemplate').addEventListener('click',()=>{const i=v3El('v3Templates').value;if(i==='')return;v3.templates.splice(Number(i),1);v3El('v3TemplateName').value='';v3El('v3TemplateBody').value='';v3Save();v3Render();});
+v3El('v3SaveHistory').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Only confirmed single calculations can be saved.');
+  v3.history.unshift({at:new Date().toISOString(),draft:readSingleDraftValues()});v3.history=v3.history.slice(0,100);v3Save();v3History();v3Say('Calculation saved locally.');
+});
+v3El('v3Search').addEventListener('input',v3History);
+v3El('v3RestoreHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;setMode('single');v3.mode='single';v3Save();restoreSingleDraft(v3.history[Number(i)].draft,{persist:true});v3Say('Restored. Recheck the order in Minted.');});
+v3El('v3DeleteHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;v3.history.splice(Number(i),1);v3Save();v3History();});
+v3El('v3Export').addEventListener('click',()=>{
+  const csv=[['Date','Price','Discount','Amount','Tax','Shipping','Minted total'],...v3.history.map(({at,draft:d})=>[at,d.backer,d.discount,d.adjAmount,d.adjTax,d.adjShip,d.adjMintedTotal])].map(row=>row.map(value=>'"'+String(value??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='backerfee-history.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+let v3CopyIndex=0, v3CopySignature='';
+v3El('v3QuickCopy').addEventListener('click',async()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total before Quick Copy.');
+  const values=[adjAmount.value,adjTax.value,adjTotal.value,noteText.value], labels=['Amount','Tax','Total','Note'];
+  const signature=JSON.stringify(values);if(signature!==v3CopySignature){v3CopyIndex=0;v3CopySignature=signature;}
+  const i=v3CopyIndex;
+  try{await navigator.clipboard.writeText(values[i]);}catch{if(!fallbackCopy(values[i]))return v3Say('Clipboard unavailable.');}
+  v3CopyIndex=(i+1)%values.length;v3Say(labels[i]+' copied. Next: '+labels[v3CopyIndex]+'.');
+});
+document.addEventListener('keydown',e=>{
+  if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||!resetConfirmation.hidden)return;
+  if(e.defaultPrevented||e.shiftKey||e.isComposing)return;
+  const action=Object.keys(w32Keys).find(k=>'Key'+w32Keys[k]===e.code);
+  if(!action)return;
+  if(action==='paste'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(action==='copy'){e.preventDefault();v3El('v3QuickCopy').click();}
+  if(action==='undo'&&!w32('w32Undo').disabled){e.preventDefault();w32('w32Undo').click();}
+  if(action==='redo'&&!w32('w32Redo').disabled){e.preventDefault();w32('w32Redo').click();}
+});
+for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
+if(v3.mode==='batch'&&!urlApplied)setMode('batch');
+v3Render();
+
+ // Preference-only backup: never exports order drafts, history or customer notes.
+v3El('v31Backup').addEventListener('click',()=>{
+  const data={format:'backerfee-preferences',version:1,preferences:normalizePreferences(v3),theme:document.documentElement.dataset.theme,taxRate:String(taxRate),customDiscount:customDiscountPreset};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='backerfee-preferences.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  v3Say('Preferences exported. No calculation history or drafts included.');
+});
+v3El('v31Restore').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];e.target.value='';if(!file)return;
+  try{
+    if(file.size>300000)throw new RangeError('Backup too large');
+    const backup=readBackup(await file.text());
+    if(!window.confirm('Replace saved preferences and templates? Current calculations and history will remain.'))return;
+    Object.assign(v3,backup.preferences);
+    if(backup.theme)applyTheme(backup.theme);
+    // Restore the rate only if it will not silently change an active calculation.
+    if(backup.rate && !calculated && !batchResults.length){taxRate=Number(backup.rate);taxRateInput.value=backup.rate;updateTaxRateLabels();}
+    if(backup.customDiscount!==null){customDiscountPreset=backup.customDiscount;renderCustomPreset();}
+    v3Save();saveSettings();v3Render();v3Say('Preferences restored. Active calculations and history were preserved.');
+  }catch{v3Say('Invalid backup file. No preferences were changed.');}
+});
+v3El('v31OpenTools').addEventListener('click',()=>{
+  v3El('v3Tools').open=true;v3El('v3Paste').focus();
+});
+const modeTabs=[modeSingleBtn,modeBatchBtn];
+function syncModeTabFocus(){for(const tab of modeTabs)tab.tabIndex=tab.getAttribute('aria-selected')==='true'?0:-1;}
+for(const tab of modeTabs){
+  tab.addEventListener('click',syncModeTabFocus);
+  tab.addEventListener('keydown',e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();const next=e.key==='Home'?modeTabs[0]:e.key==='End'?modeTabs[1]:modeTabs[1-modeTabs.indexOf(tab)];
+    next.click();next.focus();
+  });
+}
+new MutationObserver(syncModeTabFocus).observe(modeSingleBtn,{attributes:true,attributeFilter:['aria-selected']});
+syncModeTabFocus();
+
+/* V3.2 workflow controls: only existing confirmation predicates authorize completion. */
+const w32=id=>document.getElementById(id);
+const w32Key='backerfee-workflow-v1';
+let w32Records=[];
+try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(data))w32Records=data.filter(r=>r&&typeof r.day==='string'&&Number.isSafeInteger(r.cents)&&r.cents>=0).slice(-2000);}catch{}
+const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const w32Say=t=>{w32('w32Status').textContent=t;};
+const w32Undo=[],w32Redo=[];
+const w33SingleUndo=[],w33SingleRedo=[];
+let w33LastSingle=readSingleDraftValues();
+let w33Restoring=false;
+const w33SingleFields=new Set([backerInput,discountInput,adjAmount,adjShipInput,adjTax,adjMintedTotal,adjUseTaxInput,taxRateInput]);
+function w33Capture(){if(w33Restoring||currentMode!=='single')return;const next=readSingleDraftValues();if(JSON.stringify(next)===JSON.stringify(w33LastSingle))return;w33SingleUndo.push(w33LastSingle);if(w33SingleUndo.length>30)w33SingleUndo.shift();w33SingleRedo.length=0;w33LastSingle=next;}
+function w33Travel(from,to){if(!from.length)return;to.push(readSingleDraftValues());w33Restoring=true;try{restoreSingleDraft(from.pop(),{persist:true});w33LastSingle=readSingleDraftValues();}finally{w33Restoring=false;}w32Render();}
+// Completion is locked to the exact draft until the operator explicitly starts another order.
+let w33Recorded='';try{w33Recorded=localStorage.getItem('backerfee-last-completion-v1')||'';}catch{}
+function w33Signature(){const normal=v=>Number(String(v??'').replaceAll(',',''))||0;return JSON.stringify(currentMode==='single'?['single',normal(backerInput.value),normal(discountInput.value),currentAdjustment?.amountCents,currentAdjustment?.taxCents,currentAdjustment?.shipCents,adjUseTaxInput.checked]:['batch',...batchResults.map(x=>JSON.stringify([x.data.backerPrice??x.data.originalPrice??batchRowsData().find(r=>r.id===x.rowId)?.backer,x.data.discount??batchRowsData().find(r=>r.id===x.rowId)?.discount,x.adjustment?.amountCents,x.adjustment?.taxCents,x.adjustment?.shipCents,x.includesLocalTaxes])).sort()]);}
+function w33AlreadyRecorded(){return w33Recorded!==''&&w33Recorded===w33Signature();}
+const w32Snapshot=()=>({rows:batchRowsData()});
+function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
+function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
+function w32Travel(from,to){if(!from.length)return;to.push(w32Snapshot());w32Restore(from.pop());}
+function w32BatchReady(){return areBatchCustomerNotesReady(batchResults) && batchRowsData().filter(r=>r.backer.trim()||r.discount.trim()||r.name.trim()).length===batchResults.length;}
+function w32Ready(item){return item&&getBatchCustomerNoteBlockers([item]).length===0;}
+function w32Render(){
+ const stats=dailySummary(w32Records,w32Day());
+ w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
+ const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
+ w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
+ w32('w32Complete').disabled=!ready||w33AlreadyRecorded();
+ w32('w33NewOrder').hidden=!w33AlreadyRecorded();
+ w32('w32Undo').textContent=currentMode==='single'?'Undo single edit':'Undo batch edit';w32('w32Redo').textContent=currentMode==='single'?'Redo single edit':'Redo batch edit';
+ w32('w32Undo').disabled=!(currentMode==='single'?w33SingleUndo:w32Undo).length;w32('w32Redo').disabled=!(currentMode==='single'?w33SingleRedo:w32Redo).length;
+ w32('w32BatchActions').hidden=currentMode!=='batch';
+ for(const row of batchRows.querySelectorAll('.batch-row')){
+  const item=batchResults.find(x=>x.rowId===Number(row.dataset.id));
+  let controls=row.querySelector('.w32-row-controls');
+  if(!controls){
+   controls=document.createElement('div');controls.className='w32-row-controls';
+   controls.innerHTML='<span class="w32-row-status"></span><button type="button" data-w32="duplicate">Duplicate</button><button type="button" data-w32="up" aria-label="Move card up">↑</button><button type="button" data-w32="down" aria-label="Move card down">↓</button><button type="button" data-w32="drag" draggable="true" aria-label="Drag to reorder card">↕</button>';
+   row.append(controls);
+  }
+  controls.querySelector('.w32-row-status').textContent=w32Ready(item)?'Confirmed':item?'Needs Minted confirmation':'Awaiting details';
+  controls.querySelector('[data-w32="up"]').disabled=!row.previousElementSibling;
+  controls.querySelector('[data-w32="down"]').disabled=!row.nextElementSibling;
+ }
+}
+let w32Scheduled=false;
+function w32Schedule(){if(w32Scheduled)return;w32Scheduled=true;queueMicrotask(()=>{w32Scheduled=false;w32Render();});}
+document.addEventListener('backerfee:updated',w32Schedule);
+document.addEventListener('input',w32Schedule);
+document.addEventListener('change',w32Schedule);
+document.addEventListener('click',w32Schedule);
+w32('w32Undo').addEventListener('click',()=>currentMode==='single'?w33Travel(w33SingleUndo,w33SingleRedo):w32Travel(w32Undo,w32Redo));
+w32('w32Redo').addEventListener('click',()=>currentMode==='single'?w33Travel(w33SingleRedo,w33SingleUndo):w32Travel(w32Redo,w32Undo));
+for(const event of ['input','change'])document.addEventListener(event,e=>{if(w33SingleFields.has(e.target))w33Capture();});
+w32('w33NewOrder').addEventListener('click',()=>{if(!window.confirm('Start another order with the same values? Only do this for a separate order.'))return;try{localStorage.removeItem('backerfee-last-completion-v1');w33Recorded='';w32Render();}catch{w32Say('Unable to update completion state.');}});
+w32('w32BulkApply').addEventListener('click',()=>{
+ if(currentMode!=='batch')return;
+ try{const rows=bulkDiscount(batchRowsData(),w32('w32Bulk').value);w32Change(()=>renderBatchRows(rows));w32Say('Discount applied. Changed cards require fresh Minted confirmation.');}catch{w32Say('Enter a discount from 0 to 100 with up to two decimals.');}
+});
+batchRows.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-w32]');if(!btn)return;
+ const row=btn.closest('.batch-row'),rows=batchRowsData(),i=rows.findIndex(x=>x.id===Number(row.dataset.id));
+ if(i<0)return;
+ if(btn.dataset.w32==='duplicate'){if(rows.length>=100)return w32Say('Batch limit: 100 cards.');w32Change(()=>{rows.splice(i+1,0,freshBatchCopy(rows[i],createEmptyBatchRow().id));renderBatchRows(rows);});}
+ if(['up','down'].includes(btn.dataset.w32)){const j=i+(btn.dataset.w32==='up'?-1:1);w32Change(()=>renderBatchRows(moveRow(rows,i,j)));batchRows.children[j]?.querySelector('[data-w32="'+btn.dataset.w32+'"]')?.focus();}
+});
+let w32Drag=null;
+batchRows.addEventListener('dragstart',e=>{if(!e.target.closest('[data-w32="drag"]'))return;w32Drag=Number(e.target.closest('.batch-row').dataset.id);e.dataTransfer.setData('text/plain',String(w32Drag));e.dataTransfer.effectAllowed='move';});
+batchRows.addEventListener('dragover',e=>{if(w32Drag!==null&&e.target.closest('.batch-row'))e.preventDefault();});
+batchRows.addEventListener('dragend',()=>{w32Drag=null;});
+batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');if(w32Drag===null||!row)return;e.preventDefault();const rows=batchRowsData(),from=rows.findIndex(x=>x.id===w32Drag),to=rows.findIndex(x=>x.id===Number(row.dataset.id));w32Drag=null;if(from!==to&&from>=0&&to>=0)w32Change(()=>renderBatchRows(moveRow(rows,from,to)));});
+w32('w32Complete').addEventListener('click',()=>{
+ const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
+ if(w33AlreadyRecorded())return w32Say('Already recorded. Start another order only for a separate order.');
+ if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
+ if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
+ const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
+ try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();}catch{w32Say('Unable to save activity.');}
+ w32Render();
+});
+w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
+w32Render();
+
+const w32Defaults={paste:'P',copy:'Q',undo:'U',redo:'R'};
+const w32KeyFields={paste:'w32PasteKey',copy:'w32CopyKey',undo:'w32UndoKey',redo:'w32RedoKey'};
+const w32ValidKeys=k=>k&&Object.keys(w32Defaults).every(a=>typeof k[a]==='string'&&/^[A-Z]$/.test(k[a]))&&new Set(Object.keys(w32Defaults).map(a=>k[a])).size===4;
+let w32Keys={...w32Defaults};
+try{const saved=JSON.parse(localStorage.getItem('backerfee-shortcuts-v1'));if(w32ValidKeys(saved))w32Keys=Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,saved[a]]));}catch{}
+function w32ShowKeys(){for(const [a,id] of Object.entries(w32KeyFields))w32(id).value=w32Keys[a];w32('w32ShortcutHint').textContent='Alt+'+w32Keys.paste+': paste · Alt+'+w32Keys.copy+': quick copy';}
+for(const id of Object.values(w32KeyFields)){const el=w32(id);for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){const option=document.createElement('option');option.value=letter;option.textContent='Alt + '+letter;el.append(option);}}
+function w32SaveKeys(keys){if(!w32ValidKeys(keys))return w32Say('Choose four different letters.');try{localStorage.setItem('backerfee-shortcuts-v1',JSON.stringify(keys));w32Keys=keys;w32ShowKeys();w32Say('Keyboard shortcuts saved.');}catch{w32Say('Unable to save shortcuts.');}}
+w32('w32SaveKeys').addEventListener('click',()=>w32SaveKeys(Object.fromEntries(Object.entries(w32KeyFields).map(([a,id])=>[a,w32(id).value]))));
+w32('w32DefaultKeys').addEventListener('click',()=>w32SaveKeys({...w32Defaults}));
+w32ShowKeys();
+
+/* V3.3 local data management. No order identifiers or customer notes exported. */
+function w33Date(value){
+ if(typeof value!=='string')return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
+ const m=value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+ return m?m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'):'';
+}
+function w33Filtered(){
+ const from=w32('w33From').value,to=w32('w33To').value;
+ if(from&&to&&from>to)return null;
+ return w32Records.filter(r=>{const day=w33Date(r.day);return (!from&&!to)||!!day&&(!from||day>=from)&&(!to||day<=to);});
+}
+function w33RenderHistory(){
+ const rows=w33Filtered(),list=w32('w33HistoryList');
+ list.replaceChildren();
+ w32('w33Export').disabled=!rows?.length;
+ w32('w33Clear').disabled=!w32Records.length;
+ if(!rows){w32('w33HistoryTotal').textContent='Start date must not be after end date.';return;}
+ const total=rows.reduce((n,r)=>n+r.cents,0);
+ w32('w33HistoryTotal').textContent=rows.length+' recorded calculations · '+money(total/100)+' total adjustments'+(rows.length>100?' · showing latest 100':'');
+ for(const r of rows.slice(-100).reverse()){
+  const li=document.createElement('li');
+  const date=new Date(r.at);
+  li.textContent=(Number.isFinite(date.getTime())?date.toLocaleString('en-PH',{timeZone:'Asia/Manila'}):w33Date(r.day)||'Unknown date')+' · '+money(r.cents/100);
+  list.append(li);
+ }
+}
+function w33Download(name,content,type){
+ const url=URL.createObjectURL(new Blob([content],{type}));
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+for(const id of ['w33From','w33To'])w32(id).addEventListener('input',w33RenderHistory);
+w32('w33History').addEventListener('toggle',()=>{if(w32('w33History').open)w33RenderHistory();});
+w32('w33Export').addEventListener('click',()=>{
+ const rows=w33Filtered();if(!rows?.length)return;
+ const lines=rows.map(r=>{const at=new Date(r.at);return [w33Date(r.day),Number.isFinite(at.getTime())?at.toISOString():'',(r.cents/100).toFixed(2)].join(',');});
+ w33Download('backerfee-activity.csv',['Date (PHT),Recorded at (UTC),Adjustment (USD)',...lines].join('\r\n'),'text/csv;charset=utf-8');
+});
+w32('w33Clear').addEventListener('click',()=>{
+ if(!window.confirm('Permanently clear all local activity history? Calculator drafts, preferences and the last completion lock will remain.'))return;
+ try{localStorage.removeItem(w32Key);w32Records=[];w32Render();w33RenderHistory();w32Say('Activity history cleared.');}catch{w32Say('Unable to clear activity.');}
+});
+w32('w33KeysExport').addEventListener('click',()=>w33Download('backerfee-shortcuts.json',JSON.stringify({format:'backerfee-shortcuts',version:1,shortcuts:w32Keys},null,2),'application/json'));
+w32('w33KeysImport').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>8192)throw new Error('Invalid size');
+  const data=JSON.parse(await file.text());
+  if(data.format!=='backerfee-shortcuts'||data.version!==1||!w32ValidKeys(data.shortcuts))throw new Error('Invalid backup');
+  if(!window.confirm('Replace keyboard shortcuts with this backup?'))return;
+  w32SaveKeys(Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,data.shortcuts[a]])));
+ }catch{w32Say('Invalid shortcut backup. No shortcuts changed.');}
+});
+w33RenderHistory();
++row.tax:null,row.mintedTotal!==undefined?'Total ('click',()=>{
+  const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
+  const rows = lines.map(parseFinancialLine);
+  if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
+  if (currentMode==='single' && rows.length===1) {
+    v4ApplySingle(rows[0]);
+  } else {
+    const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
+    if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
+    setMode('batch');
+    renderBatchRows([...existing,...rows.map(({tax,mintedTotal,ship,...row})=>({...createEmptyBatchRow(),...row,ship:ship??''}))]);
+    calculateBatch();
+  }
+  v3.mode=currentMode; v3Save();
+  v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
+  v4ShowImport(rows);
+});
+backerInput.addEventListener('paste',event=>{
+  const row=parseFinancialLine(event.clipboardData?.getData('text')||'');
+  if (!row || row.name) return;
+  event.preventDefault(); v4ApplySingle(row);
+});
+v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
+v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
+v3El('v3SavePreset').addEventListener('click',()=>{
+  const raw=discountInput.value.trim(), n=Number(raw);
+  if (!raw || !DECIMAL_PATTERN.test(raw) || n<0 || n>100) return v3Say('Enter a valid single-mode discount first.');
+  if (!v3.presets.includes(n) && v3.presets.length<30) v3.presets.push(n);
+  v3Save();v3Render();v3Say('Discount saved.');
+});
+v3El('v3Presets').addEventListener('change',e=>{
+  if (e.target.value!=='') {setMode('single');v3.mode='single';v3Save();v3Apply(discountInput,String(v3.presets[Number(e.target.value)]));}
+});
+v3El('v3DeletePreset').addEventListener('click',()=>{
+  const i=v3El('v3Presets').value;if(i==='')return;v3.presets.splice(Number(i),1);v3Save();v3Render();
+});
+v3El('v3SaveTemplate').addEventListener('click',()=>{
+  const name=v3El('v3TemplateName').value.trim(), body=v3El('v3TemplateBody').value.trim();
+  if (!name || !body.includes('{fee}') || !body.includes('{taxStatement}')) return v3Say('Template requires a name, {fee}, and {taxStatement}.');
+  const index=v3.templates.findIndex(x=>x.name===name);
+  if(index>=0)v3.templates[index]={name,body};else if(v3.templates.length<30)v3.templates.push({name,body});
+  v3Save();v3Render();v3Say('Template saved.');
+});
+v3El('v3Templates').addEventListener('change',e=>{
+  const t=v3.templates[Number(e.target.value)];if(e.target.value===''||!t)return;
+  v3El('v3TemplateName').value=t.name;v3El('v3TemplateBody').value=t.body;
+});
+v3El('v3ApplyTemplate').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total first.');
+  const body=v3El('v3TemplateBody').value;
+  if(!body.includes('{fee}')||!body.includes('{taxStatement}'))return v3Say('Template must contain fee and tax statement.');
+  const statement=adjUseTaxInput.checked?'This fee includes your '+calculated.discount+'% discount and any local taxes.':'This fee reflects your '+calculated.discount+'% discount; local taxes are excluded.';
+  v3Apply(noteText,body.replaceAll('{fee}',money(noteFee(calculated))).replaceAll('{discount}',String(calculated.discount)).replaceAll('{taxStatement}',statement));
+  v3Say('Template applied. Review before copying.');
+});
+v3El('v3DeleteTemplate').addEventListener('click',()=>{const i=v3El('v3Templates').value;if(i==='')return;v3.templates.splice(Number(i),1);v3El('v3TemplateName').value='';v3El('v3TemplateBody').value='';v3Save();v3Render();});
+v3El('v3SaveHistory').addEventListener('click',()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Only confirmed single calculations can be saved.');
+  v3.history.unshift({at:new Date().toISOString(),draft:readSingleDraftValues()});v3.history=v3.history.slice(0,100);v3Save();v3History();v3Say('Calculation saved locally.');
+});
+v3El('v3Search').addEventListener('input',v3History);
+v3El('v3RestoreHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;setMode('single');v3.mode='single';v3Save();restoreSingleDraft(v3.history[Number(i)].draft,{persist:true});v3Say('Restored. Recheck the order in Minted.');});
+v3El('v3DeleteHistory').addEventListener('click',()=>{const i=v3El('v3History').value;if(i==='')return;v3.history.splice(Number(i),1);v3Save();v3History();});
+v3El('v3Export').addEventListener('click',()=>{
+  const csv=[['Date','Price','Discount','Amount','Tax','Shipping','Minted total'],...v3.history.map(({at,draft:d})=>[at,d.backer,d.discount,d.adjAmount,d.adjTax,d.adjShip,d.adjMintedTotal])].map(row=>row.map(value=>'"'+String(value??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='backerfee-history.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+let v3CopyIndex=0, v3CopySignature='';
+v3El('v3QuickCopy').addEventListener('click',async()=>{
+  if(currentMode!=='single'||!isSingleCustomerNoteReady())return v3Say('Confirm single-mode Minted tax and total before Quick Copy.');
+  const values=[adjAmount.value,adjTax.value,adjTotal.value,noteText.value], labels=['Amount','Tax','Total','Note'];
+  const signature=JSON.stringify(values);if(signature!==v3CopySignature){v3CopyIndex=0;v3CopySignature=signature;}
+  const i=v3CopyIndex;
+  try{await navigator.clipboard.writeText(values[i]);}catch{if(!fallbackCopy(values[i]))return v3Say('Clipboard unavailable.');}
+  v3CopyIndex=(i+1)%values.length;v3Say(labels[i]+' copied. Next: '+labels[v3CopyIndex]+'.');
+});
+document.addEventListener('keydown',e=>{
+  if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||!resetConfirmation.hidden)return;
+  if(e.defaultPrevented||e.shiftKey||e.isComposing)return;
+  const action=Object.keys(w32Keys).find(k=>'Key'+w32Keys[k]===e.code);
+  if(!action)return;
+  if(action==='paste'){e.preventDefault();v3El('v3Tools').open=true;v3El('v3Paste').focus();}
+  if(action==='copy'){e.preventDefault();v3El('v3QuickCopy').click();}
+  if(action==='undo'&&!w32('w32Undo').disabled){e.preventDefault();w32('w32Undo').click();}
+  if(action==='redo'&&!w32('w32Redo').disabled){e.preventDefault();w32('w32Redo').click();}
+});
+for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
+if(v3.mode==='batch'&&!urlApplied)setMode('batch');
+v3Render();
+
+ // Preference-only backup: never exports order drafts, history or customer notes.
+v3El('v31Backup').addEventListener('click',()=>{
+  const data={format:'backerfee-preferences',version:1,preferences:normalizePreferences(v3),theme:document.documentElement.dataset.theme,taxRate:String(taxRate),customDiscount:customDiscountPreset};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='backerfee-preferences.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  v3Say('Preferences exported. No calculation history or drafts included.');
+});
+v3El('v31Restore').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];e.target.value='';if(!file)return;
+  try{
+    if(file.size>300000)throw new RangeError('Backup too large');
+    const backup=readBackup(await file.text());
+    if(!window.confirm('Replace saved preferences and templates? Current calculations and history will remain.'))return;
+    Object.assign(v3,backup.preferences);
+    if(backup.theme)applyTheme(backup.theme);
+    // Restore the rate only if it will not silently change an active calculation.
+    if(backup.rate && !calculated && !batchResults.length){taxRate=Number(backup.rate);taxRateInput.value=backup.rate;updateTaxRateLabels();}
+    if(backup.customDiscount!==null){customDiscountPreset=backup.customDiscount;renderCustomPreset();}
+    v3Save();saveSettings();v3Render();v3Say('Preferences restored. Active calculations and history were preserved.');
+  }catch{v3Say('Invalid backup file. No preferences were changed.');}
+});
+v3El('v31OpenTools').addEventListener('click',()=>{
+  v3El('v3Tools').open=true;v3El('v3Paste').focus();
+});
+const modeTabs=[modeSingleBtn,modeBatchBtn];
+function syncModeTabFocus(){for(const tab of modeTabs)tab.tabIndex=tab.getAttribute('aria-selected')==='true'?0:-1;}
+for(const tab of modeTabs){
+  tab.addEventListener('click',syncModeTabFocus);
+  tab.addEventListener('keydown',e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();const next=e.key==='Home'?modeTabs[0]:e.key==='End'?modeTabs[1]:modeTabs[1-modeTabs.indexOf(tab)];
+    next.click();next.focus();
+  });
+}
+new MutationObserver(syncModeTabFocus).observe(modeSingleBtn,{attributes:true,attributeFilter:['aria-selected']});
+syncModeTabFocus();
+
+/* V3.2 workflow controls: only existing confirmation predicates authorize completion. */
+const w32=id=>document.getElementById(id);
+const w32Key='backerfee-workflow-v1';
+let w32Records=[];
+try{const data=JSON.parse(localStorage.getItem(w32Key)||'[]');if(Array.isArray(data))w32Records=data.filter(r=>r&&typeof r.day==='string'&&Number.isSafeInteger(r.cents)&&r.cents>=0).slice(-2000);}catch{}
+const w32Day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const w32Say=t=>{w32('w32Status').textContent=t;};
+const w32Undo=[],w32Redo=[];
+const w33SingleUndo=[],w33SingleRedo=[];
+let w33LastSingle=readSingleDraftValues();
+let w33Restoring=false;
+const w33SingleFields=new Set([backerInput,discountInput,adjAmount,adjShipInput,adjTax,adjMintedTotal,adjUseTaxInput,taxRateInput]);
+function w33Capture(){if(w33Restoring||currentMode!=='single')return;const next=readSingleDraftValues();if(JSON.stringify(next)===JSON.stringify(w33LastSingle))return;w33SingleUndo.push(w33LastSingle);if(w33SingleUndo.length>30)w33SingleUndo.shift();w33SingleRedo.length=0;w33LastSingle=next;}
+function w33Travel(from,to){if(!from.length)return;to.push(readSingleDraftValues());w33Restoring=true;try{restoreSingleDraft(from.pop(),{persist:true});w33LastSingle=readSingleDraftValues();}finally{w33Restoring=false;}w32Render();}
+// Completion is locked to the exact draft until the operator explicitly starts another order.
+let w33Recorded='';try{w33Recorded=localStorage.getItem('backerfee-last-completion-v1')||'';}catch{}
+function w33Signature(){const normal=v=>Number(String(v??'').replaceAll(',',''))||0;return JSON.stringify(currentMode==='single'?['single',normal(backerInput.value),normal(discountInput.value),currentAdjustment?.amountCents,currentAdjustment?.taxCents,currentAdjustment?.shipCents,adjUseTaxInput.checked]:['batch',...batchResults.map(x=>JSON.stringify([x.data.backerPrice??x.data.originalPrice??batchRowsData().find(r=>r.id===x.rowId)?.backer,x.data.discount??batchRowsData().find(r=>r.id===x.rowId)?.discount,x.adjustment?.amountCents,x.adjustment?.taxCents,x.adjustment?.shipCents,x.includesLocalTaxes])).sort()]);}
+function w33AlreadyRecorded(){return w33Recorded!==''&&w33Recorded===w33Signature();}
+const w32Snapshot=()=>({rows:batchRowsData()});
+function w32Change(fn){w32Undo.push(w32Snapshot());if(w32Undo.length>30)w32Undo.shift();w32Redo.length=0;fn();w32Render();}
+function w32Restore(state){renderBatchRows(state.rows);setMode('batch');v3.mode='batch';v3Save();w32Render();}
+function w32Travel(from,to){if(!from.length)return;to.push(w32Snapshot());w32Restore(from.pop());}
+function w32BatchReady(){return areBatchCustomerNotesReady(batchResults) && batchRowsData().filter(r=>r.backer.trim()||r.discount.trim()||r.name.trim()).length===batchResults.length;}
+function w32Ready(item){return item&&getBatchCustomerNoteBlockers([item]).length===0;}
+function w32Render(){
+ const stats=dailySummary(w32Records,w32Day());
+ w32('w32Count').textContent=String(stats.count);w32('w32Total').textContent=money(stats.cents/100);
+ const ready=currentMode==='single'?isSingleCustomerNoteReady():w32BatchReady();
+ w32('w32Guide').textContent=ready?'Confirmed — review the note and record completion.':(currentMode==='single'?!calculated:!batchResults.length)?'1. Enter original price and discount.':'2. Enter actual Minted tax (if included) and matching total.';
+ w32('w32Complete').disabled=!ready||w33AlreadyRecorded();
+ w32('w33NewOrder').hidden=!w33AlreadyRecorded();
+ w32('w32Undo').textContent=currentMode==='single'?'Undo single edit':'Undo batch edit';w32('w32Redo').textContent=currentMode==='single'?'Redo single edit':'Redo batch edit';
+ w32('w32Undo').disabled=!(currentMode==='single'?w33SingleUndo:w32Undo).length;w32('w32Redo').disabled=!(currentMode==='single'?w33SingleRedo:w32Redo).length;
+ w32('w32BatchActions').hidden=currentMode!=='batch';
+ for(const row of batchRows.querySelectorAll('.batch-row')){
+  const item=batchResults.find(x=>x.rowId===Number(row.dataset.id));
+  let controls=row.querySelector('.w32-row-controls');
+  if(!controls){
+   controls=document.createElement('div');controls.className='w32-row-controls';
+   controls.innerHTML='<span class="w32-row-status"></span><button type="button" data-w32="duplicate">Duplicate</button><button type="button" data-w32="up" aria-label="Move card up">↑</button><button type="button" data-w32="down" aria-label="Move card down">↓</button><button type="button" data-w32="drag" draggable="true" aria-label="Drag to reorder card">↕</button>';
+   row.append(controls);
+  }
+  controls.querySelector('.w32-row-status').textContent=w32Ready(item)?'Confirmed':item?'Needs Minted confirmation':'Awaiting details';
+  controls.querySelector('[data-w32="up"]').disabled=!row.previousElementSibling;
+  controls.querySelector('[data-w32="down"]').disabled=!row.nextElementSibling;
+ }
+}
+let w32Scheduled=false;
+function w32Schedule(){if(w32Scheduled)return;w32Scheduled=true;queueMicrotask(()=>{w32Scheduled=false;w32Render();});}
+document.addEventListener('backerfee:updated',w32Schedule);
+document.addEventListener('input',w32Schedule);
+document.addEventListener('change',w32Schedule);
+document.addEventListener('click',w32Schedule);
+w32('w32Undo').addEventListener('click',()=>currentMode==='single'?w33Travel(w33SingleUndo,w33SingleRedo):w32Travel(w32Undo,w32Redo));
+w32('w32Redo').addEventListener('click',()=>currentMode==='single'?w33Travel(w33SingleRedo,w33SingleUndo):w32Travel(w32Redo,w32Undo));
+for(const event of ['input','change'])document.addEventListener(event,e=>{if(w33SingleFields.has(e.target))w33Capture();});
+w32('w33NewOrder').addEventListener('click',()=>{if(!window.confirm('Start another order with the same values? Only do this for a separate order.'))return;try{localStorage.removeItem('backerfee-last-completion-v1');w33Recorded='';w32Render();}catch{w32Say('Unable to update completion state.');}});
+w32('w32BulkApply').addEventListener('click',()=>{
+ if(currentMode!=='batch')return;
+ try{const rows=bulkDiscount(batchRowsData(),w32('w32Bulk').value);w32Change(()=>renderBatchRows(rows));w32Say('Discount applied. Changed cards require fresh Minted confirmation.');}catch{w32Say('Enter a discount from 0 to 100 with up to two decimals.');}
+});
+batchRows.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-w32]');if(!btn)return;
+ const row=btn.closest('.batch-row'),rows=batchRowsData(),i=rows.findIndex(x=>x.id===Number(row.dataset.id));
+ if(i<0)return;
+ if(btn.dataset.w32==='duplicate'){if(rows.length>=100)return w32Say('Batch limit: 100 cards.');w32Change(()=>{rows.splice(i+1,0,freshBatchCopy(rows[i],createEmptyBatchRow().id));renderBatchRows(rows);});}
+ if(['up','down'].includes(btn.dataset.w32)){const j=i+(btn.dataset.w32==='up'?-1:1);w32Change(()=>renderBatchRows(moveRow(rows,i,j)));batchRows.children[j]?.querySelector('[data-w32="'+btn.dataset.w32+'"]')?.focus();}
+});
+let w32Drag=null;
+batchRows.addEventListener('dragstart',e=>{if(!e.target.closest('[data-w32="drag"]'))return;w32Drag=Number(e.target.closest('.batch-row').dataset.id);e.dataTransfer.setData('text/plain',String(w32Drag));e.dataTransfer.effectAllowed='move';});
+batchRows.addEventListener('dragover',e=>{if(w32Drag!==null&&e.target.closest('.batch-row'))e.preventDefault();});
+batchRows.addEventListener('dragend',()=>{w32Drag=null;});
+batchRows.addEventListener('drop',e=>{const row=e.target.closest('.batch-row');if(w32Drag===null||!row)return;e.preventDefault();const rows=batchRowsData(),from=rows.findIndex(x=>x.id===w32Drag),to=rows.findIndex(x=>x.id===Number(row.dataset.id));w32Drag=null;if(from!==to&&from>=0&&to>=0)w32Change(()=>renderBatchRows(moveRow(rows,from,to)));});
+w32('w32Complete').addEventListener('click',()=>{
+ const entries=currentMode==='single'?(isSingleCustomerNoteReady()?[currentAdjustment.totalCents]:[]):(w32BatchReady()?batchResults.map(x=>x.adjustment.totalCents):[]);
+ if(w33AlreadyRecorded())return w32Say('Already recorded. Start another order only for a separate order.');
+ if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
+ if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
+ const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
+ try{localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();}catch{w32Say('Unable to save activity.');}
+ w32Render();
+});
+w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
+w32Render();
+
+const w32Defaults={paste:'P',copy:'Q',undo:'U',redo:'R'};
+const w32KeyFields={paste:'w32PasteKey',copy:'w32CopyKey',undo:'w32UndoKey',redo:'w32RedoKey'};
+const w32ValidKeys=k=>k&&Object.keys(w32Defaults).every(a=>typeof k[a]==='string'&&/^[A-Z]$/.test(k[a]))&&new Set(Object.keys(w32Defaults).map(a=>k[a])).size===4;
+let w32Keys={...w32Defaults};
+try{const saved=JSON.parse(localStorage.getItem('backerfee-shortcuts-v1'));if(w32ValidKeys(saved))w32Keys=Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,saved[a]]));}catch{}
+function w32ShowKeys(){for(const [a,id] of Object.entries(w32KeyFields))w32(id).value=w32Keys[a];w32('w32ShortcutHint').textContent='Alt+'+w32Keys.paste+': paste · Alt+'+w32Keys.copy+': quick copy';}
+for(const id of Object.values(w32KeyFields)){const el=w32(id);for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){const option=document.createElement('option');option.value=letter;option.textContent='Alt + '+letter;el.append(option);}}
+function w32SaveKeys(keys){if(!w32ValidKeys(keys))return w32Say('Choose four different letters.');try{localStorage.setItem('backerfee-shortcuts-v1',JSON.stringify(keys));w32Keys=keys;w32ShowKeys();w32Say('Keyboard shortcuts saved.');}catch{w32Say('Unable to save shortcuts.');}}
+w32('w32SaveKeys').addEventListener('click',()=>w32SaveKeys(Object.fromEntries(Object.entries(w32KeyFields).map(([a,id])=>[a,w32(id).value]))));
+w32('w32DefaultKeys').addEventListener('click',()=>w32SaveKeys({...w32Defaults}));
+w32ShowKeys();
+
+/* V3.3 local data management. No order identifiers or customer notes exported. */
+function w33Date(value){
+ if(typeof value!=='string')return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
+ const m=value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+ return m?m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'):'';
+}
+function w33Filtered(){
+ const from=w32('w33From').value,to=w32('w33To').value;
+ if(from&&to&&from>to)return null;
+ return w32Records.filter(r=>{const day=w33Date(r.day);return (!from&&!to)||!!day&&(!from||day>=from)&&(!to||day<=to);});
+}
+function w33RenderHistory(){
+ const rows=w33Filtered(),list=w32('w33HistoryList');
+ list.replaceChildren();
+ w32('w33Export').disabled=!rows?.length;
+ w32('w33Clear').disabled=!w32Records.length;
+ if(!rows){w32('w33HistoryTotal').textContent='Start date must not be after end date.';return;}
+ const total=rows.reduce((n,r)=>n+r.cents,0);
+ w32('w33HistoryTotal').textContent=rows.length+' recorded calculations · '+money(total/100)+' total adjustments'+(rows.length>100?' · showing latest 100':'');
+ for(const r of rows.slice(-100).reverse()){
+  const li=document.createElement('li');
+  const date=new Date(r.at);
+  li.textContent=(Number.isFinite(date.getTime())?date.toLocaleString('en-PH',{timeZone:'Asia/Manila'}):w33Date(r.day)||'Unknown date')+' · '+money(r.cents/100);
+  list.append(li);
+ }
+}
+function w33Download(name,content,type){
+ const url=URL.createObjectURL(new Blob([content],{type}));
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+for(const id of ['w33From','w33To'])w32(id).addEventListener('input',w33RenderHistory);
+w32('w33History').addEventListener('toggle',()=>{if(w32('w33History').open)w33RenderHistory();});
+w32('w33Export').addEventListener('click',()=>{
+ const rows=w33Filtered();if(!rows?.length)return;
+ const lines=rows.map(r=>{const at=new Date(r.at);return [w33Date(r.day),Number.isFinite(at.getTime())?at.toISOString():'',(r.cents/100).toFixed(2)].join(',');});
+ w33Download('backerfee-activity.csv',['Date (PHT),Recorded at (UTC),Adjustment (USD)',...lines].join('\r\n'),'text/csv;charset=utf-8');
+});
+w32('w33Clear').addEventListener('click',()=>{
+ if(!window.confirm('Permanently clear all local activity history? Calculator drafts, preferences and the last completion lock will remain.'))return;
+ try{localStorage.removeItem(w32Key);w32Records=[];w32Render();w33RenderHistory();w32Say('Activity history cleared.');}catch{w32Say('Unable to clear activity.');}
+});
+w32('w33KeysExport').addEventListener('click',()=>w33Download('backerfee-shortcuts.json',JSON.stringify({format:'backerfee-shortcuts',version:1,shortcuts:w32Keys},null,2),'application/json'));
+w32('w33KeysImport').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>8192)throw new Error('Invalid size');
+  const data=JSON.parse(await file.text());
+  if(data.format!=='backerfee-shortcuts'||data.version!==1||!w32ValidKeys(data.shortcuts))throw new Error('Invalid backup');
+  if(!window.confirm('Replace keyboard shortcuts with this backup?'))return;
+  w32SaveKeys(Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,data.shortcuts[a]])));
+ }catch{w32Say('Invalid shortcut backup. No shortcuts changed.');}
+});
+w33RenderHistory();
++row.mintedTotal:null].filter(Boolean).join(' · ')).map((hint,i)=>hint?'Row '+(i+1)+': '+hint:'').filter(Boolean);
+ v3El('v4ImportHint').textContent=hints.length?'Unverified pasted values — check in Minted and enter manually: '+hints.join(' | '):'';
+}
+function v4ApplySingle(row){
+ adjMintedTotal.value='';v3Apply(backerInput,row.backer);v3Apply(discountInput,row.discount);
+ if(row.ship!==undefined)v3Apply(adjShipInput,row.ship);
+ v4ShowImport([row]);saveSingleDraft();
+}
+v3El('v3Import').addEventListener('click',()=>{
+  const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
+  const rows = lines.map(parseFinancialLine);
+  if (!lines.length || lines.length>100 || rows.some(x=>!x)) return v3Say('Use price, discount or card name, price, discount (one row per line; up to 100).');
+  if (currentMode==='single' && rows.length===1) {
+    v4ApplySingle(rows[0]);
+  } else {
+    const existing = batchRowsData().filter(row=>row.backer || row.discount || row.name);
+    if (existing.length+rows.length>100) return v3Say('Batch limit: 100 rows.');
+    setMode('batch');
+    renderBatchRows([...existing,...rows.map(({tax,mintedTotal,ship,...row})=>({...createEmptyBatchRow(),...row,ship:ship??''}))]);
+    calculateBatch();
+  }
+  v3.mode=currentMode; v3Save();
+  v3El('v3Paste').value=''; v3Say('Imported '+rows.length+' calculation(s). Confirm tax and total in Minted.');
+  v4ShowImport(rows);
+});
+backerInput.addEventListener('paste',event=>{
+  const row=parseFinancialLine(event.clipboardData?.getData('text')||'');
+  if (!row || row.name) return;
+  event.preventDefault(); v4ApplySingle(row);
 });
 v3El('v3Compact').addEventListener('change',e=>{v3.compact=e.target.checked;v3Save();v3Render();});
 v3El('v3Mascot').addEventListener('change',e=>{v3.hideMascot=e.target.checked;v3Save();v3Render();});
