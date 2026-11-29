@@ -9,9 +9,9 @@
  */
 (() => {
   // Bump these when you ship a change people should hear about.
-  const APP_VERSION = '1.4.0';
-  const APP_UPDATED = 'Nov 8, 2026';
-  const WHATS_NEW = 'Works offline and can be installed; fonts load faster.';
+  const APP_VERSION = '3.0.0';
+  const APP_UPDATED = 'Nov 29, 2026';
+  const WHATS_NEW = 'Smart Paste, Quick Copy, compact mode, note templates, saved discounts and calculation history.';
   const SEEN_KEY = 'backerfee-seen-version';
 
   const FILES = [
