@@ -2967,3 +2967,38 @@ function v4Dashboard(){
 w32('v4Dashboard').addEventListener('toggle',v4Dashboard);w32('v4Period').addEventListener('change',v4Dashboard);
 w32('v4Goal').addEventListener('change',()=>{const n=Number(w32('v4Goal').value);if(!Number.isInteger(n)||n<0||n>10000)return;try{localStorage.setItem('backerfee-goal-v1',String(n));v4Goal=n;v4Dashboard();}catch{w32Say('Unable to save goal.');}});
 v4Preview();v4Dashboard();
+
+/* Recovery snapshot: whitelist only application-owned data; never restore confirmation flags. */
+const v4BackupKeys=[STORAGE_KEYS.settings,STORAGE_KEYS.singleDraft,STORAGE_KEYS.batchDraft,v3Key,w32Key,'backerfee-shortcuts-v1','backerfee-last-completion-v1',v4OrderKey,'backerfee-goal-v1'];
+w32('v4Backup').addEventListener('click',()=>{
+ try{saveSingleDraft();saveBatchDraft();const data=Object.fromEntries(v4BackupKeys.map(key=>[key,localStorage.getItem(key)]));w33Download('backerfee-local-backup.json',JSON.stringify({format:'backerfee-local',version:1,data},null,2),'application/json');}catch{w32Say('Unable to export local backup.');}
+});
+w32('v4Restore').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>4000000)throw new Error('Backup too large');
+  const backup=JSON.parse(await file.text());
+  if(backup?.format!=='backerfee-local'||backup.version!==1||!backup.data||Array.isArray(backup.data))throw new Error('Invalid backup');
+  // Recover preferences, history and drafts through bounded, typed validation.
+  const data=backup.data,parse=key=>data[key]==null?null:JSON.parse(data[key]);
+  const changes=new Map();
+  const text=v=>typeof v==='string'?v.slice(0,64):'';
+  const draft=parse(STORAGE_KEYS.singleDraft);
+  if(draft){if(typeof draft!=='object'||Array.isArray(draft))throw new Error('Invalid draft');const clean={};for(const k of ['backer','discount','adjAmount','adjShip','taxRate'])clean[k]=text(draft[k]);Object.assign(clean,{adjUseTax:draft.adjUseTax!==false,adjTax:'',adjMintedTotal:'',adjTaxEdited:false});changes.set(STORAGE_KEYS.singleDraft,JSON.stringify(clean));}
+  const rows=parse(STORAGE_KEYS.batchDraft);
+  if(rows){if(!Array.isArray(rows)||rows.length>100)throw new Error('Invalid batch');changes.set(STORAGE_KEYS.batchDraft,JSON.stringify(rows.map((r,i)=>({id:i+1,name:text(r.name),backer:text(r.backer),discount:text(r.discount),amount:text(r.amount),ship:text(r.ship),tax:'',mintedTotal:'',taxEdited:false,useTax:r.useTax!==false,amountEdited:r.amountEdited===true}))));}
+  const prefs=parse(v3Key);
+  if(prefs){const clean=normalizePreferences(prefs);clean.history=[];if(Array.isArray(prefs.history))clean.history=prefs.history.slice(0,100).filter(x=>x&&typeof x.at==='string'&&x.draft&&typeof x.draft==='object').map(x=>({at:x.at,draft:{backer:text(x.draft.backer),discount:text(x.draft.discount),adjAmount:text(x.draft.adjAmount),adjShip:text(x.draft.adjShip),adjUseTax:x.draft.adjUseTax!==false,adjTax:'',adjMintedTotal:'',adjTaxEdited:false}}));changes.set(v3Key,JSON.stringify(clean));}
+  const activity=parse(w32Key);
+  if(activity){if(!Array.isArray(activity)||activity.length>2000||activity.some(r=>!r||!w33Date(r.day)||!Number.isSafeInteger(r.cents)||r.cents<0||r.cents>300000000000||!Number.isFinite(Date.parse(r.at))))throw new Error('Invalid activity');changes.set(w32Key,JSON.stringify(activity.map(({day,at,cents})=>({day,at,cents}))));}
+  const orders=parse(v4OrderKey);
+  if(orders){if(!Array.isArray(orders)||orders.length>5000||orders.some(o=>!o||!o.ref||normalizeOrderReference(o.ref)!==o.ref||!['pending','confirmed','completed'].includes(o.status)))throw new Error('Invalid orders');const merged=new Map(v4Orders.map(o=>[o.ref,o]));for(const o of orders){if(merged.get(o.ref)?.status!=='completed')merged.set(o.ref,{ref:o.ref,status:o.status==='confirmed'?'pending':o.status,at:text(o.at)});}if(merged.size>5000)throw new Error('Order limit');changes.set(v4OrderKey,JSON.stringify([...merged.values()]));}
+  const keys=parse('backerfee-shortcuts-v1');if(keys){if(!w32ValidKeys(keys))throw new Error('Invalid shortcuts');changes.set('backerfee-shortcuts-v1',JSON.stringify(Object.fromEntries(Object.keys(w32Defaults).map(a=>[a,keys[a]]))));}
+  const goal=Number(data['backerfee-goal-v1']);if(Number.isInteger(goal)&&goal>=0&&goal<=10000)changes.set('backerfee-goal-v1',String(goal));
+  if(!changes.size)throw new Error('Empty backup');
+  if(!window.confirm('Restore saved local drafts, preferences and activity? Draft tax and total confirmations will be cleared. Existing completed references will be preserved.'))return;
+  const previous=new Map([...changes.keys()].map(key=>[key,localStorage.getItem(key)]));
+  try{for(const [key,value] of changes)localStorage.setItem(key,value);}catch(err){for(const [key,value] of previous){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}throw err;}
+  location.reload();
+ }catch{w32Say('Unable to restore backup. Check file validity and available local storage.');}
+});
