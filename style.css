@@ -2501,3 +2501,12 @@ html[data-theme="dark"] .calculator-card, html[data-theme="dark"] .history-card 
   .header-row > * { min-width:0; max-width:100%; }
   .header-actions { flex:1 1 100%; flex-wrap:wrap; justify-content:flex-start; gap:6px; }
 }
+
+/* Maintain readable contrast even while switching modes and themes. */
+.mode-tab, #resetBtn, .v3-grid .secondary-btn { transition-property: transform, box-shadow; }
+.mode-tab:not([aria-selected="true"]) { color:var(--ink); background:transparent; }
+.mode-tab[aria-selected="true"] { color:#fff; background:#694980; }
+html[data-theme="dark"] .mode-tab[aria-selected="true"] { color:#1b1030; background:var(--grad-accent); }
+html[data-theme="dark"] .mode-tab:not([aria-selected="true"]) { color:var(--ink); background:transparent; }
+html[data-theme="dark"] #resetBtn, html[data-theme="dark"] .v3-grid .secondary-btn { color:var(--ink); background:var(--paper-2); }
+html[data-theme="dark"] #resetBtn:hover, html[data-theme="dark"] .v3-grid .secondary-btn:hover { color:var(--ink); background:var(--soft); }
