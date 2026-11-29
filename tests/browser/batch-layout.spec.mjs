@@ -1617,7 +1617,7 @@ try {
     return { totalColor: getComputedStyle(total).color, unconfirmed: total.classList.contains('is-unconfirmed') };
   });
   assert.equal(darkConfirmedStyles.unconfirmed, false, 'Confirmed dark Batch total should clear the unconfirmed state');
-  assert.equal(darkConfirmedStyles.totalColor, 'rgb(242, 242, 244)', 'Confirmed dark Batch total should be neutral white, not pink');
+  assert.equal(darkConfirmedStyles.totalColor, 'rgb(244, 244, 245)', 'Confirmed dark Batch total should be neutral white, not pink');
   await page.screenshot({ path: screenshotName('batch-dark-confirmed-total'), fullPage: true, animations: 'disabled' });
 
   // Toggle back to light mode and verify the existing light palette remains intact in both tabs.
