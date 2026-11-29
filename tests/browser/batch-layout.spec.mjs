@@ -1733,7 +1733,7 @@ try {
   assert.equal(await page.locator('#adjTax').inputValue(), '', 'Reset should clear Minted tax');
   assert.equal(await page.locator('#adjMintedTotal').inputValue(), '', 'Reset should clear Total from Minted');
   assert.equal(await page.locator('#adjShip').inputValue(), '', 'Reset should clear shipping adjustment');
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.waitForFunction(() => Number(document.querySelector('#backer').value.replace(/,/g, '')) === 100 &&
     Math.abs(Number(document.querySelector('#adjTotal').value) - 88.7) < 0.001);
   assert.equal(await page.locator('#adjTax').inputValue(), '6.20', 'Undo should restore the entered Minted tax');
