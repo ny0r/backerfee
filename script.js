@@ -2214,7 +2214,9 @@ const w32Say=t=>{w32('w32Status').textContent=t;};
 const w32Undo=[],w32Redo=[];
 const v4OrderKey='backerfee-orders-v1';
 let v4Orders=[];try{const saved=JSON.parse(localStorage.getItem(v4OrderKey)||'[]');if(Array.isArray(saved))v4Orders=saved.filter(o=>o&&normalizeOrderReference(o.ref)===o.ref&&['pending','confirmed','completed'].includes(o.status)).slice(0,5000);}catch{}
-function v4SaveOrder(ref,status){const next=[...v4Orders.filter(o=>o.ref!==ref),{ref,status,at:new Date().toISOString()}];if(next.length>5000)throw new Error('Order limit');localStorage.setItem(v4OrderKey,JSON.stringify(next));v4Orders=next;}
+function v4NextOrders(ref,status){const next=[...v4Orders.filter(o=>o.ref!==ref),{ref,status,at:new Date().toISOString()}];if(next.length>5000)throw new Error('Order limit');return next;}
+function v4SaveOrder(ref,status){const next=v4NextOrders(ref,status);localStorage.setItem(v4OrderKey,JSON.stringify(next));v4Orders=next;}
+function v4WriteLocal(changes){const previous=new Map([...changes.keys()].map(key=>[key,localStorage.getItem(key)]));try{for(const [key,value] of changes)localStorage.setItem(key,value);}catch(err){for(const [key,value] of previous){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}throw err;}}
 const w33SingleUndo=[],w33SingleRedo=[];
 let w33LastSingle=readSingleDraftValues();
 let w33Restoring=false;
@@ -2290,7 +2292,7 @@ w32('w32Complete').addEventListener('click',()=>{
  if(!entries.length||entries.some(x=>!Number.isSafeInteger(x)||x<0))return w32Say('Confirm all Minted values first.');
  if(!window.confirm('Record '+entries.length+' completed calculation(s)? Only record once per completed order.'))return;
  const now=new Date().toISOString();const next=[...w32Records,...entries.map(cents=>({day:w32Day(),at:now,cents}))].slice(-2000);
- try{if(ref)v4SaveOrder(ref,'completed');localStorage.setItem(w32Key,JSON.stringify(next));w32Records=next;w33Recorded=w33Signature();localStorage.setItem('backerfee-last-completion-v1',w33Recorded);w32Say('Completion recorded locally.');w33RenderHistory();v4Dashboard();}catch{w32Say('Unable to save activity.');}
+ try{const orders=ref?v4NextOrders(ref,'completed'):v4Orders,signature=w33Signature();const changes=new Map([[w32Key,JSON.stringify(next)],['backerfee-last-completion-v1',signature]]);if(ref)changes.set(v4OrderKey,JSON.stringify(orders));v4WriteLocal(changes);v4Orders=orders;w32Records=next;w33Recorded=signature;w32Say('Completion recorded locally.');w33RenderHistory();v4Dashboard();}catch{w32Say('Unable to save activity.');}
  w32Render();
 });
 w32('w32Recent').addEventListener('click',()=>{w32('w33History').open=true;w33RenderHistory();w32('w33History').querySelector('summary').focus();});
@@ -2645,7 +2647,7 @@ w33RenderHistory();
 }
 function v4ApplySingle(row){
  adjMintedTotal.value='';v3Apply(backerInput,row.backer);v3Apply(discountInput,row.discount);
- if(row.ship!==undefined)v3Apply(adjShipInput,row.ship);
+ v3Apply(adjShipInput,row.ship??'');
  v4ShowImport([row]);saveSingleDraft();
 }
 v3El('v3Import').addEventListener('click',()=>{
@@ -2947,7 +2949,7 @@ w32('v4SavePending').addEventListener('click',()=>{
 function v4Preview(){
  const body=v3El('v3TemplateBody').value;
  const valid=currentMode==='single'&&isSingleCustomerNoteReady();
- const statement=adjUseTaxInput.checked?'This fee includes your '+(calculated?.discount??20)+'% discount and any local taxes.':'This fee reflects your '+(calculated?.discount??20)+'% discount; local taxes are excluded.';
+ const statement=adjUseTaxInput.checked?'This fee includes your '+(calculated?.discount??'[discount]')+'% discount and any local taxes.':'This fee reflects your '+(calculated?.discount??20)+'% discount; local taxes are excluded.';
  w32('v4NotePreview').value=body.replaceAll('{fee}',valid?money(noteFee(calculated)):'[confirmed fee]').replaceAll('{discount}',String(calculated?.discount??20)).replaceAll('{taxStatement}',statement);
  const warnings=[];if(!body.includes('{fee}')||!body.includes('{taxStatement}'))warnings.push('Include {fee} and {taxStatement}.');if(/ {2,}/.test(body))warnings.push('Check repeated spaces.');if(/\b(\w+)\s+\1\b/i.test(body))warnings.push('Check repeated words.');
  w32('v4NoteLint').textContent=warnings.join(' ')||'Review wording before applying.';
@@ -2983,6 +2985,9 @@ w32('v4Restore').addEventListener('change',async e=>{
   const data=backup.data,parse=key=>data[key]==null?null:JSON.parse(data[key]);
   const changes=new Map();
   const text=v=>typeof v==='string'?v.slice(0,64):'';
+  const settings=parse(STORAGE_KEYS.settings);
+  if(settings){if(typeof settings!=='object'||Array.isArray(settings))throw new Error('Invalid settings');const clean={};for(const k of ['backer','discount','shippingAdjustment','taxRate','customDiscount'])clean[k]=text(settings[k]);if(['light','dark'].includes(settings.theme))clean.theme=settings.theme;changes.set(STORAGE_KEYS.settings,JSON.stringify(clean));}
+  const savedLock=data['backerfee-last-completion-v1'];if(typeof savedLock==='string'&&savedLock.length<=100000&&!w33Recorded)changes.set('backerfee-last-completion-v1',savedLock);
   const draft=parse(STORAGE_KEYS.singleDraft);
   if(draft){if(typeof draft!=='object'||Array.isArray(draft))throw new Error('Invalid draft');const clean={};for(const k of ['backer','discount','adjAmount','adjShip','taxRate'])clean[k]=text(draft[k]);Object.assign(clean,{adjUseTax:draft.adjUseTax!==false,adjTax:'',adjMintedTotal:'',adjTaxEdited:false});changes.set(STORAGE_KEYS.singleDraft,JSON.stringify(clean));}
   const rows=parse(STORAGE_KEYS.batchDraft);
@@ -2997,8 +3002,7 @@ w32('v4Restore').addEventListener('change',async e=>{
   const goal=Number(data['backerfee-goal-v1']);if(Number.isInteger(goal)&&goal>=0&&goal<=10000)changes.set('backerfee-goal-v1',String(goal));
   if(!changes.size)throw new Error('Empty backup');
   if(!window.confirm('Restore saved local drafts, preferences and activity? Draft tax and total confirmations will be cleared. Existing completed references will be preserved.'))return;
-  const previous=new Map([...changes.keys()].map(key=>[key,localStorage.getItem(key)]));
-  try{for(const [key,value] of changes)localStorage.setItem(key,value);}catch(err){for(const [key,value] of previous){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}throw err;}
+  v4WriteLocal(changes);
   location.reload();
  }catch{w32Say('Unable to restore backup. Check file validity and available local storage.');}
 });
