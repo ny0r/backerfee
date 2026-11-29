@@ -1,3 +1,4 @@
+import { v3Parse, normalizePreferences, readBackup } from './productivity-utils.js';
 import { buildCustomerNote, calculateAdjustment, calculateFee, formatMoney } from './calculator-utils.js';
 
 const STORAGE_KEYS = {
@@ -1956,6 +1957,8 @@ document.addEventListener('keydown', (event) => {
   }
 
   if (event.key === 'Escape') {
+    const tools = document.getElementById('v3Tools');
+    if (tools?.open && tools.contains(document.activeElement)) { event.preventDefault(); tools.open=false; tools.querySelector('summary').focus(); return; }
     event.preventDefault();
     requestReset();
     return;
@@ -2032,9 +2035,8 @@ let v3 = { compact:false, hideMascot:true, presets:[], templates:[], history:[],
 try {
   const stored = JSON.parse(localStorage.getItem(v3Key) || '{}');
   if (stored && typeof stored === 'object') {
-    for (const k of ['compact','hideMascot']) if (typeof stored[k] === 'boolean') v3[k] = stored[k];
-    for (const k of ['presets','templates','history']) if (Array.isArray(stored[k])) v3[k] = stored[k].slice(0,100);
-    if (stored.mode === 'batch') v3.mode = 'batch';
+    Object.assign(v3, normalizePreferences(stored));
+    if (Array.isArray(stored.history)) v3.history = stored.history.filter(x=>x && typeof x.at==='string' && x.draft && typeof x.draft==='object').slice(0,100);
   }
 } catch {}
 const v3Save = () => { try { localStorage.setItem(v3Key, JSON.stringify(v3)); } catch { v3Status.textContent = 'Local storage unavailable.'; } };
@@ -2065,11 +2067,7 @@ function v3History() {
   });
 }
 function v3Apply(el,value) { el.value = value; el.dispatchEvent(new Event('input',{bubbles:true})); }
-function v3Parse(line) {
-  const match = line.trim().match(/^(?:(.*?)\s*[,;\t]\s*)?\$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:[,;\t]|\s+)\s*-?\s*(\d+(?:\.\d{1,2})?)\s*%?$/);
-  if (!match || Number(match[3])>100 || Number(match[2].replace(/,/g,''))>999999999.99) return null;
-  return {name:(match[1]||'').slice(0,60),backer:match[2].replace(/,/g,''),discount:match[3]};
-}
+
 v3El('v3Import').addEventListener('click',()=>{
   const lines = v3El('v3Paste').value.trim().split(/\r?\n/).filter(x=>x.trim());
   const rows = lines.map(v3Parse);
@@ -2153,3 +2151,40 @@ document.addEventListener('keydown',e=>{
 for(const btn of [modeSingleBtn,modeBatchBtn])btn.addEventListener('click',()=>{v3.mode=currentMode;v3Save();});
 if(v3.mode==='batch'&&!urlApplied)setMode('batch');
 v3Render();
+
+ // Preference-only backup: never exports order drafts, history or customer notes.
+v3El('v31Backup').addEventListener('click',()=>{
+  const data={format:'backerfee-preferences',version:1,preferences:normalizePreferences(v3),theme:document.documentElement.dataset.theme,taxRate:String(taxRate),customDiscount:customDiscountPreset};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='backerfee-preferences.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  v3Say('Preferences exported. No calculation history or drafts included.');
+});
+v3El('v31Restore').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];e.target.value='';if(!file)return;
+  try{
+    if(file.size>300000)throw new RangeError('Backup too large');
+    const backup=readBackup(await file.text());
+    if(!window.confirm('Replace saved preferences and templates? Current calculations and history will remain.'))return;
+    Object.assign(v3,backup.preferences);
+    if(backup.theme)applyTheme(backup.theme);
+    // Restore the rate only if it will not silently change an active calculation.
+    if(backup.rate && !calculated && !batchResults.length){taxRate=Number(backup.rate);taxRateInput.value=backup.rate;updateTaxRateLabels();}
+    if(backup.customDiscount!==null){customDiscountPreset=backup.customDiscount;renderCustomPreset();}
+    v3Save();saveSettings();v3Render();v3Say('Preferences restored. Active calculations and history were preserved.');
+  }catch{v3Say('Invalid backup file. No preferences were changed.');}
+});
+v3El('v31OpenTools').addEventListener('click',()=>{
+  v3El('v3Tools').open=true;v3El('v3Paste').focus();
+});
+const modeTabs=[modeSingleBtn,modeBatchBtn];
+function syncModeTabFocus(){for(const tab of modeTabs)tab.tabIndex=tab.getAttribute('aria-selected')==='true'?0:-1;}
+for(const tab of modeTabs){
+  tab.addEventListener('click',syncModeTabFocus);
+  tab.addEventListener('keydown',e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();const next=e.key==='Home'?modeTabs[0]:e.key==='End'?modeTabs[1]:modeTabs[1-modeTabs.indexOf(tab)];
+    next.click();next.focus();
+  });
+}
+new MutationObserver(syncModeTabFocus).observe(modeSingleBtn,{attributes:true,attributeFilter:['aria-selected']});
+syncModeTabFocus();
